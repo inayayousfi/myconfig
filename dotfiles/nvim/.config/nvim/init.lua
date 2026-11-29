@@ -74,7 +74,6 @@ vim.pack.add({
   gh("stevearc/conform.nvim", "master"),
   gh("lewis6991/gitsigns.nvim", "main"),
   gh("lewis6991/satellite.nvim", "main"),
-  gh("inayayousfi/normie.nvim", "main"),
 }, { confirm = false })
 
 -- Keymaps
@@ -205,6 +204,3 @@ for _, server_name in ipairs(require("mason-lspconfig").get_installed_servers())
 end
 
 require("satellite").setup({ winblend = 0 })
-
--- Mouse-first editing: Normie mode, clickable bar and tabs, menus at the mouse.
-require("normie").setup({ format_on_leave = true })

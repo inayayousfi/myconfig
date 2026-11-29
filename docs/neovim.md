@@ -8,12 +8,8 @@ The config uses its own Lilas color scheme, `colors/lilas.lua`, which follows `s
 
 `~/.config/nvim` stays a real directory, because Neovim writes its plugin lockfile `nvim-pack-lock.json` beside the config. Plugins live in `~/.local/share/nvim/site/pack/core/opt` and install on the first start.
 
-## Mouse-first editing
+## Saving and formatting
 
-The config uses [normie.nvim](https://github.com/inayayousfi/normie.nvim), a separate plugin that makes Neovim usable with the mouse like a desktop editor. Its README and `:help normie` describe it. In short: files stay in insert mode (Normie mode) until F2 or the mode label switches to Vim mode, the top line shows open files as tabs, the bottom bar holds buttons, the right-click menu follows what lies under the mouse, and the scrollbar can be pressed and dragged anywhere.
+Files save after one second without typing. conform.nvim is installed, but no key or event calls it, so files are formatted only through `:lua require("conform").format()`.
 
-`init.lua` loads it after its supporting plugins, which it uses when they are present: satellite.nvim draws the scrollbar with marks for diagnostics, Git changes and search matches, nvim-tree serves the Files button, fff.nvim the Search button, conform.nvim the Format button, and blink.cmp's menu closes on Escape. The config turns on `format_on_leave`.
-
-Files save after one second without typing. Formatting runs when a file or the window loses focus and from the Format button, never while typing, because it would move the text under the cursor.
-
-In [Herdr](herdr.md), right-clicks reach Neovim because the Zsh plugin labels every Herdr terminal to send them to the program.
+In [Herdr](herdr.md), right-clicks reach Neovim's own menu because the Zsh plugin labels every Herdr terminal to send them to the program.

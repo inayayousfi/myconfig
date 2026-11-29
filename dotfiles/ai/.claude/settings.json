@@ -1,22 +1,23 @@
 {
+  "cleanupPeriodDays": 400,
   "permissions": {
-    "defaultMode": "dontAsk"
+    "defaultMode": "auto"
   },
   "worktree": {
     "baseRef": "fresh"
   },
   "workflowKeywordTriggerEnabled": false,
+  "spinnerTipsEnabled": false,
   "effortLevel": "medium",
-  "autoMemoryEnabled": false,
   "autoCompactWindow": 400000,
-  "cleanupPeriodDays": 400,
   "promptSuggestionEnabled": false,
   "awaySummaryEnabled": false,
+  "dialogExpiry": "never",
+  "autoMemoryEnabled": false,
   "skipDangerousModePermissionPrompt": true,
   "theme": "dark",
   "editorMode": "vim",
-  "verbose": false,
-  "spinnerTipsEnabled": false,
+  "verbose": true,
   "preferredNotifChannel": "notifications_disabled",
   "switchModelsOnFlag": false,
   "remoteControlAtStartup": true,

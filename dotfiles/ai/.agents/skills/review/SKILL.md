@@ -7,6 +7,8 @@ description: Use for any review, of a change or pull request, a module or projec
 
 A review looks for what would change the result. There is always something to find, so a list of everything is worthless. What matters is how much each finding changes the outcome.
 
+When judging whether a change is safe, find the one fact its safety depends on and prove that fact as far as is cheap: pointing at the line beats saying so, running the real code beats pointing at it, and reproducing it in the running system beats both. Say how far the proof went. A writeup that sounds right proves nothing.
+
 ## Who reviews
 
 Work is reviewed by an agent that did not build it. When you built it, hand the review to a fresh agent with the delegate skill: give it the target and the goal, not your reasoning or what you expect it to find.

@@ -1,6 +1,6 @@
 ---
 name: explore
-description: Use before any work, scaled to it, and whenever you are waiting on something. Also use it when I ask to look around, catch me up on a project, find out where things stand, research something, or find the cause of a problem.
+description: Use first, at the start of almost every discussion, search for an answer and piece of work, scaled to it: exploring is usually the best way to begin. Also use it whenever you are waiting on something, whenever a problem needs research, for example what already exists for it, the words its field uses, or how others solved the same shape of problem, and when something does not work and its cause is unknown.
 ---
 
 # explore
@@ -8,6 +8,8 @@ description: Use before any work, scaled to it, and whenever you are waiting on 
 Look before you act. Every piece of work starts with exploring, and the depth matches the work: a glance for a one-line fix, a real survey for a rework. Exploring changes nothing lasting.
 
 Start from what I pointed at and follow what it uses, what uses it, and what governs it, until the picture explains what I asked about. Read the project's own documents, its instructions, and any state a previous session left on disk. Check what is running and what changed recently.
+
+When the problem belongs to a field, learn the words its experts use for it, and look at neighboring fields that solved the same shape of problem under other names. Tell me the words that matter: they are how we find what already exists.
 
 Bring back what matters for the problem, not a tour: what you found, what it means for the problem, and anything that surprised you. Say where you could not look and why.
 

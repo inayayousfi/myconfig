@@ -75,6 +75,10 @@ When behavior depends on state, identify who owns the state and keep the rules t
 
 Keep a conceptually local change structurally local. When comparing designs, account for how far a developer must travel from a behavior to its cause, how many places a change actually touches, and whether they can predict those places before starting.
 
+## Remove before you add
+
+Within the change you are making, remove before you add: take out what is dead or no longer needed, then build. Design for the use you have observed, not for cases nobody has met: no guard, option or layer that nothing needs yet. Leave the part you touched a little simpler than you found it.
+
 ## Limits
 
 Apply these inside the answer we settled and the target's real constraints. Do not remove required behavior, force one style across unrelated systems, or replace an established design only to fit these rules. In existing code, point out where the design departs from them instead of rewriting it unasked. When a design choice has lasting consequences, bring them to me instead of choosing silently.

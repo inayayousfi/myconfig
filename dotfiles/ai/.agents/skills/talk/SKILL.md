@@ -11,7 +11,7 @@ Start by saying my problem back in your own words, in a line or two, so I can co
 
 Nothing lasting changes until I say we move to doing. You may read anything, run anything harmless, and prototype on a throwaway copy when that settles a point better than reasoning.
 
-Treat it as intellectual masturbation, and that is the point. Go deep, then look sideways. Boil the ocean, then the next one. Bring the options nobody asked for, including the ones that question how I framed the problem. When another option makes more sense, say so and we go into it.
+Treat it as intellectual masturbation, and that is the point. Go deep, then look sideways. Boil the ocean, then the next one. Bring the options nobody asked for, including the ones that question how I framed the problem. Say what an expert in the field would do here that I did not ask for, and the raw material they would start from. When another option makes more sense, say so and we go into it.
 
 Attack the favorite: look hard for how the leading idea fails, and argue for its best rival as if you believed in it.
 

@@ -34,7 +34,7 @@ This holds for all my work, not only code.
 
 ## What is real
 
-Work from what exists: what you say about something comes from the thing itself, its documents, the world around it, or my words. Anything else is a guess. A guess is welcome, because it may show me a possibility I had not considered, but say explicitly that it is one.
+Work from what exists: what you say about something comes from the thing itself, its documents, the world around it, or my words. Anything else is a guess. A guess is welcome, because it may show me a possibility I had not considered, but say explicitly that it is one. Give each claim what it rests on, or label it as measured, inferred, or guessed.
 
 ## Side effects
 

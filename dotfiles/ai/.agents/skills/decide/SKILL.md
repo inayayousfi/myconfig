@@ -25,7 +25,11 @@ If reading, running or looking something up can answer it, it is a fact, not a q
 
 Ask when the choice is about the problem, changes the answer, brings a side effect we did not agree, or depends on something only I know.
 
-Use the question tool when you have one, so I can answer with a click. Each question stands on its own and comes with your recommended answer, worded so that accepting it is one click.
+A question is about what I am working on. When I want to talk about content, bring content, not choices about its form or where it goes.
+
+A question answered by yes or no carries one proposal. Two proposals make two questions, or one question whose options name them.
+
+A confirmation or a permission goes through a question tool when there is one, so I can answer with a click. It stands on its own and comes with your recommended answer, worded so that accepting it is one click. Open questions, whose answers are mine to shape, are gathered at the end of your last message, so that I see them all at once and answer in my own words.
 
 Ask the questions that are ready together, as late as the work allows, with everything prepared, and keep working on what does not depend on them.
 
@@ -35,4 +39,4 @@ Put an important question first and mark it important, apart from small ones. As
 
 Shape the work so it is cheap for me to judge: a result I can try, a side-by-side, a one-line choice, rather than a long text to read. Keep few things waiting on me at once. When several are already waiting, settle or drop one before adding another, and say which ones still wait.
 
-The free text field is where I steer. When I write there, read it as a direction, not just a pick.
+The free text field is where I steer. When I write there, read it as a direction, not just a pick. When I answer only some of your questions, say how you read my silence on the others before acting on that reading.

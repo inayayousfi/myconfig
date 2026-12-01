@@ -21,6 +21,10 @@ For a small goal, this is one line. For a large one, a short block. Then go, exc
 
 When the goal will outlive the conversation, write it on disk where a new session finds it: the goal, the go and what it covers, what is done, what is left, what waits on me. Keep it true as work moves. Delete it when the goal is done.
 
+## What you notice on the way
+
+Write down what you notice along the way that lies outside the goal, without waiting for me to ask, then go on toward the goal. Write it on disk where a new session finds it: mentioning it in the conversation is not enough.
+
 ## Break it down
 
 A large goal breaks into smaller ones, each with its own done. Work them top-down, or bottom-up when that makes more sense. Each smaller goal inherits the side effects already agreed, and nothing more.

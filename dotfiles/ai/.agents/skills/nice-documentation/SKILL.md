@@ -1,54 +1,64 @@
 ---
 name: nice-documentation
-description: Use before writing, changing, or deciding whether to update any documentation, including instruction files such as AGENTS.md, READMEs, module documents, and code comments. Use it after a code change too, before touching any document that describes the changed area.
+description: Use before writing, changing or removing any documentation, code comments included, and after any change to something documentation describes. Also use it whenever you feel like writing a document.
 ---
 
 # Nice documentation
 
-A document serves one reader for one purpose. Its scope decides what it may say, and its kind decides how it says it. A fact that is true but sits outside a document's scope or kind does not belong there, however useful it seems.
+This skill decides whether a document should exist at all, and when it should, where it lives and how it is written.
 
-## Know the kind
+## Documentation is a liability
 
-Documentation is either for working or for understanding.
+Documentation is not a feature, it is a liability. Every document has to be kept true as the thing it describes changes, and it is the first thing forgotten, because attention goes to the thing itself. A false document is the worst outcome: an imprecise one does little harm, a false one misleads everyone who trusts it. So a statement that stays true beats a precise one that the next change makes false, and no statement at all beats both.
 
-Working documentation tells its reader how to do work: where things go, which rules apply, which mechanism to use, how to verify a result. Instruction files for agents and contributors are working documentation. They do not describe the current behavior of the system: the reader can get it from the code or from the understanding documentation, and a behavior description in a working document becomes false at the next behavior change without anyone noticing.
+## The code comes first
 
-Understanding documentation explains what exists and why: what a system or module is, how its parts relate, what it does. READMEs, module documents, and code comments are understanding documentation.
+Most of the time no document is needed: the best documentation is the code itself, with names that say what things are and comments that say what the code cannot. The urge to write a document is usually wrong: most documents written on that urge say worse what the code already says. Write a document only for what the code cannot show, and when in doubt, write none.
 
-When a document mixes both kinds, keep each statement in the kind its document serves. Do not add a statement of the other kind because the document already contains some.
+## Documentation, not a blog
+
+You write documentation, not a blog: the story of what you did does not belong in it, and neither does the reasoning behind a choice, unless that reason binds how the code must be worked on, which is rare. A document earns its place when a system is too complex to understand and keep in mind from its code alone. It then gives the reader what they need to hold that system in mind, and every word of it must stay true.
+
+## What a document says
+
+A document shows the shape of a system: how it is cut into parts and how one works in it. It starts with what the system lets people do, seen from a distance. It does not describe behavior at the level of calls.
+
+It keeps the rules that stop someone from breaking the system. Such a rule comes after the facts it follows from, as a direct instruction in its own sentence.
+
+It leaves out implementation details, even true ones. They can be read in the code, and they change without the shape changing.
+
+It is flat and factual. Each sentence states one fact, with few logical links between sentences. Nothing is sold, only explained.
 
 ## Keep to the scope
 
-A document's scope is the area it covers: a whole repository, one subsystem, one module, one function.
+A document's scope is an area the thing already delimits by itself, such as a repository, a module or a function. A good scope follows such a boundary. A document that cuts across boundaries, or that covers one part from a place made for the whole, has a bad scope.
 
-A document whose scope is broad gives the principles shared across its area and a quick overview of each part. Generalize: state the shared principle once instead of describing how each part applies it. It names parts so that the reader can find them. It does not describe the behavior of one part.
+A broad document says only what holds across its whole area, and names the parts so the reader can find them. What is true of one part only belongs to that part.
 
-A document whose scope is one part says so explicitly in its opening sentence. Only such a document describes that part's behavior.
+A part gets its own document only when it holds something its code cannot show. That document says in its first sentence which part it covers.
 
-When a fact belongs to a narrower scope than the document being edited, put it in the document for that scope. If no such document exists and the fact is needed, tell me instead of putting it in the broader one.
+A fact lives in exactly one scope. When it belongs to a part that has no document and does not earn one, it goes nowhere.
 
 ## Describe the present
 
-Every document, comment included, describes what is true now. It does not mention what was there before, what changed, what was removed, or what is planned, and it does not compare the present with another time. History belongs to version control. Plans belong to my issue tracker or notes.
+Every document, comment included, describes what is true now. History belongs to version control. Plans belong to my issue tracker or notes. A constraint the outside world puts on the code is part of the present. A document written this way stays true as time passes: as long as nobody touches the code, what it says stays true of the code and of the world around it.
 
-A constraint caused by the outside world, such as a defect in a dependency that the code works around, is present state, not history.
+## Examples
 
-## Leave examples out
+State the principle directly. An example is rare: give one only when the statement alone cannot be understood, and mark it as one, with "for example" before it or "etc." after it.
 
-State the principle, the rule, or the behavior directly. Do not add examples to illustrate it. An example earns its place only when it demonstrates something really hard to understand from the statement alone, and that is rare. Examples never make up a large part of a document.
+## After a change
 
-## Update after a change
+The code is the reference. The documentation follows it. After a change, read each document whose scope covers the changed area. Rewrite each statement that no longer matches the code so that it matches the code as it now is. The document keeps its scope and its size. Nothing is added, and nothing else is removed.
 
-A code change is not, by itself, a reason to add documentation. After a change, check each document whose scope covers the changed area:
+## Reworking documentation
 
-1. Remove or correct any statement that the change made false.
+When I ask to rework documentation, start by telling me, for each document, whether you think it should still exist. Removing a document is a normal outcome. Work from the small documents up to the ones that sum them up. Before removing a document, move what only it says to where it belongs, and update everything that points to it.
 
-2. Add a statement only when it belongs to that document's kind and scope and its reader needs it.
+## Comments
 
-3. When a document's existing text already breaks these rules, tell me instead of adding more text in the same pattern.
+A comment never stands in for a fix. A comment that explains a workaround, a temporary state or a surprise in our own code means the code should change until it needs no comment.
 
-## Write each statement plainly
+A comment says what the code cannot show, for example a constraint from something outside that we cannot change. When a test, a type or a lint can enforce the constraint, it goes there instead of in a comment.
 
-Give a new fact its own sentence. Do not extend an existing sentence with another clause or another list item until it becomes hard to follow. When a paragraph covers several topics, split it by topic.
-
-A code comment states what the code at its place cannot show by itself, usually why it is this way or what external constraint it follows. It does not narrate what the code does line by line, and it does not record how the code came to be.
+A short summary of what a function does is allowed, for a reader who sees it without the code. It stays very short and is kept true with the code. A comment does not tell how the code came to be.

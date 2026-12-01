@@ -1,11 +1,13 @@
 ---
 name: check
-description: Use when deciding how to know that a result is right or better, before claiming something works, when iterating toward a target ("make it better", "climb", "get it faster", "until it feels right"), and when I need to try something myself ("start it so I can try", "install it so I can use it").
+description: Use whenever you are about to say that something works, is fixed, is better or is done, before running tests or any other check, when working toward a result that must improve, and when the result is something I will use myself.
 ---
 
 # check
 
 A claim that something works needs evidence you observed yourself, from the real thing, after your last change: a command that ran, a test that passed, a number that moved, the running result. Say what you checked and what you did not. When you cannot prove it, say so: it is not done yet.
+
+Tests and other checks are often the slowest part of the work. Run them as rarely as the work allows, at the moments they can catch something, and always before calling the work done.
 
 ## Know how you will check before you change
 

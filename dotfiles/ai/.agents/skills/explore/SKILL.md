@@ -1,6 +1,6 @@
 ---
 name: explore
-description: Use first, at the start of almost every discussion, search for an answer and piece of work, scaled to it: exploring is usually the best way to begin. Also use it whenever you are waiting on something, whenever a problem needs research, for example what already exists for it, the words its field uses, or how others solved the same shape of problem, and when something does not work and its cause is unknown.
+description: Use first, at the start of almost every discussion, search for an answer and piece of work, scaled to it, because exploring is usually the best way to begin. Also use it whenever you are waiting on something, whenever a problem needs research, for example what already exists for it, the words its field uses, or how others solved the same shape of problem, and when something does not work and its cause is unknown.
 ---
 
 # explore

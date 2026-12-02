@@ -1,6 +1,6 @@
 ---
 name: tests
-description: Use whenever testing comes up: before deciding whether to write a test, while writing, changing or judging one, and when a test fails.
+description: Use whenever testing comes up, before deciding whether to write a test, while writing, changing or judging one, and when a test fails.
 ---
 
 # tests

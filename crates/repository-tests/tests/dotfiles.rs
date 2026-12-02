@@ -161,6 +161,33 @@ fn the_tracked_claude_config_holds_no_personal_data() {
         .arg(ai.join(".config/claude-config-helper/mcp-servers.json")));
 }
 
+/// Reads a skill header with a strict YAML parser, as Pi does, and checks its keys.
+const SKILL_HEADER_CHECK: &str = r#"
+import sys, yaml
+header = yaml.safe_load(sys.argv[1])
+assert isinstance(header, dict), "the header is not a mapping"
+assert header.get("name") == sys.argv[2], f"name {header.get('name')!r} differs from its folder"
+assert isinstance(header.get("description"), str), "the description is not a string"
+"#;
+
+#[test]
+fn every_skill_header_parses_as_strict_yaml() {
+    let skills = dotfiles().join("ai/.agents/skills");
+    for entry in fs::read_dir(&skills).unwrap() {
+        let folder = entry.unwrap().path();
+        let file = folder.join("SKILL.md");
+        let content = text(&file);
+        let header = content
+            .strip_prefix("---\n")
+            .and_then(|rest| rest.split_once("\n---\n"))
+            .map(|(header, _)| header)
+            .unwrap_or_else(|| panic!("{}: no header between --- lines", file.display()));
+        run(Command::new("python3")
+            .args(["-c", SKILL_HEADER_CHECK, header])
+            .arg(folder.file_name().unwrap()));
+    }
+}
+
 #[test]
 fn the_ai_package_owns_the_opencode_config() {
     assert!(dotfiles().join("ai/.config/opencode").is_dir());

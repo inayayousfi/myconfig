@@ -129,7 +129,7 @@ jobs:
           }
 
           retry sudo apt-get update
-          retry sudo apt-get install -y imagemagick libkf6config-bin lua5.4 rsync stow zsh
+          retry sudo apt-get install -y imagemagick libkf6config-bin lua5.4 python3-yaml rsync stow zsh
 
       # Includes the installer modules, the repository files and install.sh.
       - name: Test Rust workspace

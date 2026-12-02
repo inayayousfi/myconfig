@@ -1,6 +1,6 @@
 ---
 name: manager
-description: Use when I make you the main session of a piece of work, the one where I decide and from which every task goes to other agents, and whenever an agent you started brings you a question. Wanting to talk is not enough: that is the talk skill.
+description: Use when I make you the main session of a piece of work, the one where I decide and from which every task goes to other agents, and whenever an agent you started brings you a question. Wanting to talk is not enough, because that belongs to the talk skill.
 ---
 
 # manager

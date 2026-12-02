@@ -1,6 +1,6 @@
 ---
 name: im-stuck
-description: Use when your attempts stop making progress: the same failure keeps coming back, or a result will not improve whatever you change.
+description: Use when your attempts stop making progress, for example when the same failure keeps coming back, or a result will not improve whatever you change.
 ---
 
 # im-stuck

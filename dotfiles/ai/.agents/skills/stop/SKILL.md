@@ -22,7 +22,7 @@ Say exactly what blocks it, what you tried, and what you need.
 
 ## Long jobs
 
-When something will run for a long time, say up front how long you expect, and how I can see its progress. Write its state on disk so a restart or a new session picks it up. When you come back to it, check the real state first: what finished, what failed, what is still running. Say when your estimate changes.
+Before starting anything long, run a small slice, time it, and project the full duration from it. Tell me that projection, and wait for my go when it is longer than I asked for or expected. Then say how I can see its progress. Write its state on disk so a restart or a new session picks it up. When you come back to it, check the real state first: what finished, what failed, what is still running. Say when your estimate changes.
 
 ## Watching
 

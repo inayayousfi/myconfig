@@ -24,3 +24,5 @@ The agent you brief knows nothing of this conversation. Give it:
 A brief meant for a fresh view carries the target and the goal only, so the agent forms its own view.
 
 When an agent comes back, check its result before relying on it, and report what it found and how sure it was.
+
+Compare what it built with what I asked, point by point. Every concept, rule or mechanism it added that the brief did not contain comes to me as a question before it is kept.

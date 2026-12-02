@@ -1,0 +1,43 @@
+# Arrêter d'écrire du logiciel. Écrire des protocoles.
+
+Écrire du logiciel coûte de moins en moins cher, et ça fait ressortir une difficulté de toujours, celle de faire cohabiter un programme avec tout le reste. Pour qu'un programme trouve sa place, on doit s'entendre avec d'autres personnes sur la manière dont les programmes vont fonctionner ensemble, puis faire en sorte que cet accord tienne dans le temps. Cet accord se passe entre humains, et une IA ne peut pas s'y substituer.
+
+## GNOME a toujours raison 🙄
+
+Prenons un exemple. Layer-shell est un protocole Wayland que la plupart des compositeurs prennent en charge (KWin, Sway et les autres compositeurs basés sur wlroots, Hyprland, niri, etc.). Comme son nom l'indique, il permet à une application de placer une fenêtre au niveau du shell, au-dessus de toutes les autres. GNOME juge ce protocole inutile, et GNOME a forcément raison. Sous GNOME, seul ce que GNOME approuve peut donc rester au premier plan. Un clavier visuel montre bien pourquoi ça pose problème.
+
+J'ai créé un clavier visuel, [Axidev OSK](https://github.com/axide-dev/axidev-osk). Il s'appuie sur layer-shell pour rester au-dessus de la fenêtre dans laquelle on tape. J'ai cherché à le faire fonctionner sur le plus de bureaux Linux possible, parce qu'il manquait à Linux un clavier visuel aussi agréable que ceux de Windows ou de macOS. Quand j'ai voulu le porter sur GNOME, son intégration layer-shell n'avait aucune chance d'y fonctionner. Comme GNOME ne suit pas un protocole que la plupart des autres compositeurs suivent, j'ai dû bricoler pour rendre le clavier utilisable. GNOME n'a même pas de protocole à lui pour ça. Un protocole commun à tous les bureaux aurait réglé la question.
+
+Ça tombe bien, ce protocole existe déjà. Il n'est toujours pas devenu un protocole Wayland officiel, et [la demande en ce sens](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/merge_requests/28) est ouverte depuis 2020. Dans les faits, une application a du mal à s'intégrer à un compositeur qui ne le prend pas en charge, et c'est encore plus vrai pour les outils d'accessibilité, déjà l'un des gros points faibles de Wayland.
+
+## À chacun son clavier
+
+Quand on a besoin d'un outil d'accessibilité pour se servir de son ordinateur, pouvoir le remplacer est ce qui garde l'ordinateur utilisable le jour où l'outil lâche. Je l'ai vécu sur macOS. Depuis macOS 26, le clavier d'accessibilité d'Apple continue d'intercepter les clics à l'endroit où il était affiché, même une fois masqué. J'avais besoin de ce clavier pour travailler, je ne pouvais plus travailler avec, alors j'ai quitté macOS. J'ai cherché un autre clavier visuel adapté à mes besoins, sans en trouver, et c'est comme ça qu'Axidev OSK a commencé.
+
+## Manger sa propre cuisine
+
+Un gros logiciel très intégré peut tout à fait laisser de la place aux autres. systemd est imposant et a des opinions bien arrêtées, mais n'importe quel programme peut se servir de ses unités, de ses sockets, de ses timers et de ses interfaces D-Bus sans être l'implémentation retenue par systemd. Le problème commence quand le choix officiel devient la limite de ce que tous les autres ont le droit de faire.
+
+Standardiser les mécanismes, distribuer les opinions. Un mécanisme, c'est ce sur quoi les programmes s'appuient pour fonctionner ensemble, par exemple un protocole ou une interface système. Une opinion, c'est une façon d'assembler ces mécanismes, par exemple l'apparence d'un clavier ou le moment où il apparaît. Le choix par défaut, c'est l'opinion qu'un bureau fournit toute prête, par exemple le clavier visuel de GNOME. Il ne devrait rien pouvoir faire qu'un autre clavier ne puisse faire aussi.
+
+On en tire un test simple pour juger une plateforme. Ses auteurs doivent pouvoir construire leur propre choix par défaut avec la même interface publique que celle qu'ils proposent aux autres. Sinon, personne d'autre ne peut la personnaliser, s'y brancher ou bâtir un écosystème autour. L'[Agent Client Protocol (ACP)](https://agentclientprotocol.com) permet à un éditeur de code de faire tourner n'importe quel agent qui le prend en charge. Zed, qui l'a créé, réussit le test, puisque son éditeur dialogue avec son propre agent par la même interface qu'avec les agents qu'on installe depuis le registre ACP. ACP montre aussi où placer un bon protocole, un niveau au-dessus des implémentations, au plus près de ce que vit l'utilisateur. Il décrit la conversation entre l'éditeur et l'agent, pas le fonctionnement interne de chaque agent.
+
+## Un protocole à soi tout seul
+
+Parfois, aucun protocole n'existe encore. Un clavier visuel doit envoyer des frappes, et chaque système d'exploitation a sa propre façon de le faire. Pour Axidev OSK, j'ai écrit axidev-io, une bibliothèque qui offre une seule interface stable et gère en dessous les particularités de chaque système. Ça devait être une bibliothèque, faute de protocole commun à suivre. Dans les faits, elle tient le rôle du protocole qui manque. Je regrette d'avoir dû passer du temps sur une bibliothèque qui mélange l'interface et son implémentation. J'aurais préféré en faire un protocole, mais un protocole n'en devient un que lorsque d'autres le suivent, et je n'ai aucun moyen de convaincre Apple ou Microsoft de modifier leurs systèmes pour suivre le mien.
+
+## L'IA n'est pas invitée à la table
+
+Pendant longtemps, mettre du travail en commun voulait dire partager une seule implémentation. Écrire et maintenir plusieurs programmes qui font la même chose coûtait trop cher, donc tout le monde utilisait le même. Avec l'IA, écrire une implémentation de plus coûte bien moins cher. Elle ne rend pas moins cher pour autant le travail qu'exige un protocole. Il faut concevoir une interface qui conviendra encore à des usages auxquels personne n'a pensé, rédiger une spécification sans ambiguïté, mettre plusieurs projets d'accord et garder le tout compatible pendant des années.
+
+On le voit déjà quand on travaille avec des agents. Les développeurs passent le plus de temps sur ce que d'autres utiliseront, l'interface visuelle pour prendre un cas simple, et les API. Peu de gens laissent un modèle concevoir une API tout seul, alors qu'on lit rarement l'implémentation tant qu'elle fonctionne. Le travail qui a le plus de valeur consiste donc désormais à concevoir un protocole assez bon pour accueillir cent implémentations, plutôt qu'à en écrire une de plus.
+
+## Le pipe a survécu aux programmes
+
+À mon avis, la plupart des gens réduisent à tort la philosophie d'Unix à des programmes qui font chacun une seule chose, et la font bien. Ce qui a fait durer Unix, c'est d'avoir standardisé la façon dont les programmes communiquent, à une époque où écrire un programme coûtait cher. Il a fixé quelques conventions : un fichier est un flux d'octets, un programme lit son entrée standard et écrit sur sa sortie standard, un pipe relie un programme au suivant, et un code de sortie indique si tout s'est bien passé. Les programmes eux-mêmes peuvent être énormes, leur couplage reste faible parce qu'ils respectent ces conventions, et n'importe lequel peut donc travailler avec n'importe quel autre. Les sockets, D-Bus, JSON ou protobuf font le même travail aujourd'hui. Chacun définit un support et une convention que deux programmes peuvent partager sans dépendre de la façon dont l'autre est construit.
+
+Depuis, la plupart des programmes Unix ont été réécrits plusieurs fois, dernièrement en Rust, la version qu'Ubuntu livre désormais par défaut. Un script shell écrit il y a des décennies tourne toujours dessus, parce que les conventions n'ont pas bougé. La réécriture en Rust a encore des bugs, mais ses développeurs savent exactement quoi corriger, puisque le comportement attendu est déjà défini, et ceux qui n'en veulent pas peuvent revenir à la version GNU. Même chose pour la bibliothèque C, où glibc et musl suivent les mêmes standards. Les implémentations ont été remplacées bien des fois, le protocole est resté, et c'est pour ça que ces idées tiennent encore.
+
+## Écrire des protocoles, donc
+
+Quand on construit quelque chose sur quoi d'autres vont s'appuyer, mieux vaut passer l'essentiel de son temps sur la façon dont ils vont lui parler et sur ce qu'ils en attendent. Il faut décider ce qu'il accepte, ce qu'il renvoie, comment il signale une erreur et ce qui restera stable d'une version à l'autre. Il faut l'écrire assez clairement pour qu'un autre puisse en tirer une autre implémentation sans rien d'autre. Ensuite, on construit son propre choix par défaut sur cette même interface, comme le demande le test plus haut. Derrière, l'implémentation peut être écrite par une IA, réécrite ou remplacée, sans que ceux qui s'en servent s'en aperçoivent.

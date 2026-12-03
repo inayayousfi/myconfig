@@ -16,12 +16,14 @@ use crate::{Context, ModuleResult, state::Change};
 /// programs write later would land inside the deployed tree. systemd ignores a linked
 /// drop-in directory, so those stay real directories as well. Each one applies only to a
 /// package that contains it.
-const UNFOLDED: [&str; 18] = [
+const UNFOLDED: [&str; 19] = [
     ".local/bin",
     ".claude",
     ".local/share/applications",
     ".local/share/kwin/scripts",
     ".local/share/plasma/plasmoids",
+    // Programs install their own icons beside the Overview icon.
+    ".local/share/icons/hicolor/scalable/apps",
     ".config/fontconfig/conf.d",
     ".config/systemd/user/app-com.mitchellh.ghostty.service.d",
     // agent-config writes the fx MCP servers and the instruction links after deploy.

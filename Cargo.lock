@@ -410,7 +410,7 @@ checksum = "252afb9ae5eaa683babdc6a068b3f5726eb19e05070c731f9b2a23a7c3e8ed34"
 
 [[package]]
 name = "embedded-dotfiles"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "typed-fs-rs",
 ]
@@ -767,7 +767,7 @@ dependencies = [
 
 [[package]]
 name = "myconfig-arch-wsl"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "myconfig-interface",
  "myconfig-modules",
@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "myconfig-cachyos"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "myconfig-interface",
  "myconfig-modules",
@@ -783,7 +783,7 @@ dependencies = [
 
 [[package]]
 name = "myconfig-interface"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "clap",
  "crossterm",
@@ -795,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "myconfig-modules"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "base64 0.23.1",
  "embedded-dotfiles",
@@ -809,7 +809,7 @@ dependencies = [
 
 [[package]]
 name = "myconfig-ubuntu-devbox"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "myconfig-interface",
  "myconfig-modules",
@@ -817,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "myconfig-utils"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "package-catalog",
  "typed-fs-rs",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "myconfig-windows"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "myconfig-interface",
  "myconfig-modules",
@@ -834,7 +834,7 @@ dependencies = [
 
 [[package]]
 name = "myconfig-xtask"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "clap",
  "myconfig-interface",
@@ -937,7 +937,7 @@ dependencies = [
 
 [[package]]
 name = "package-catalog"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "serde",
 ]
@@ -1296,7 +1296,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "repository-tests"
-version = "0.53.0"
+version = "0.53.1"
 
 [[package]]
 name = "rustc_version"
@@ -1652,14 +1652,14 @@ checksum = "9e1c906769ad99c88eaa54e728060edef082f8e358ff32030cb7c7d315e81109"
 
 [[package]]
 name = "typed-fs-rs"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "typed-fs-rs-macros",
 ]
 
 [[package]]
 name = "typed-fs-rs-macros"
-version = "0.53.0"
+version = "0.53.1"
 dependencies = [
  "proc-macro2",
  "quote",

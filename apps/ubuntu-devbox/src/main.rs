@@ -22,6 +22,7 @@ static MODULES: &[&dyn Module] = &[
     &TerminalTools,
     &Neovim {
         source: NeovimSource::Release,
+        clipboard: &[],
     },
     &HerdrCore {
         source: HerdrCoreSource::Release,

@@ -6,6 +6,8 @@ The config needs Neovim 0.12, because it installs its plugins with Neovim's buil
 
 The config uses its own Lilas color scheme, `colors/lilas.lua`, which follows `stylesheet.md` at the repository root and leaves window and float backgrounds transparent, so the terminal's see-through background shows behind the text.
 
+The config copies and pastes through the system clipboard (`clipboard=unnamedplus`). Arch WSL has no clipboard program of its own, so its profile also installs `wl-clipboard`, whose `wl-copy` and `wl-paste` reach the Windows clipboard through WSLg.
+
 `~/.config/nvim` stays a real directory, because Neovim writes its plugin lockfile `nvim-pack-lock.json` beside the config. Plugins live in `~/.local/share/nvim/site/pack/core/opt` and install on the first start.
 
 ## Saving and formatting

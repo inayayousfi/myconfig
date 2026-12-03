@@ -3016,6 +3016,7 @@ fn neovim_from_its_release_needs_the_pinned_checksum_and_remove_takes_it_back() 
     let io = Answers::new(None);
     let neovim = crate::Neovim {
         source: crate::NeovimSource::Release,
+        clipboard: &[],
     };
     let modules: [&dyn Module; 1] = [&neovim];
     // The fake download is a real archive laid out like Neovim's, and the fake checksum

@@ -10,10 +10,11 @@ use crate::{Context, Footprint, Module, ModuleResult, Need, Package};
 pub struct AgentConfigCopied;
 
 /// The files that go to the same path under the home directory.
-static FILES: [&EmbeddedFile; 5] = [
+static FILES: [&EmbeddedFile; 6] = [
     &AI._agents.AGENTS_md,
     &AI._claude.CLAUDE_md,
     &AI._claude.settings_json,
+    &AI._claude.hooks.guard_env_files_py,
     &AI._local.bin.claude_config_helper,
     &AI._config.claude_config_helper.mcp_servers_json,
 ];

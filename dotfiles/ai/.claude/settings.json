@@ -55,5 +55,20 @@
     "claude-opus-4-7": {
       "autoCompactWindow": "auto"
     }
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v py >/dev/null 2>&1; then py -3 ~/.claude/hooks/guard-env-files.py; else python3 ~/.claude/hooks/guard-env-files.py; fi",
+            "shell": "bash",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }

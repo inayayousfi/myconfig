@@ -360,7 +360,7 @@ fn kanata_starts_on_its_off_layer_and_follows_its_tray() {
         "not every mapping uses the 400 ms timing"
     );
     assert!(
-        config.contains("overview    M-w"),
+        config.contains("overview    M-up"),
         "F19 does not emit the KDE Overview shortcut"
     );
     let engine = dotfiles().join("kanata/.config/systemd/user/inayos-kanata.service");

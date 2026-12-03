@@ -30,6 +30,8 @@ The `plasma` package installs the Lilas color scheme, a dark lilac scheme that r
 
 Breeze draws menus at 80% opacity, and KWin blurs what shows behind them. The blur strength is 3 out of 15, so the wallpaper stays recognizable behind the bars and menus.
 
+Meta+Left and Meta+Right switch to the desktop on the left or right, and Meta+Up opens Overview, as Control and the arrows do on macOS. Windows stay maximized, so these keys no longer tile a window to a side, and Meta+W no longer opens Overview. The Kanata key that opened Overview sends Meta+Up. KWin rewrites the label of each shortcut in the session's language, so `verify` compares only the keys.
+
 KRunner opens in the middle of the screen instead of under the top edge, and completes what you type from its history at once. Dolphin hides its menu bar. The open and save dialogs show hidden files in a detailed tree, with folders first.
 
 The session uses a US keyboard layout whose right Alt key is the Compose key: press and release it, then type a sequence such as `'` `e` for é. The login and lock screens keep the system layout from `localectl`.

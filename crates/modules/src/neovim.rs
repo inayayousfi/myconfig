@@ -8,6 +8,9 @@ use crate::{
 
 pub struct Neovim {
     pub source: NeovimSource,
+    /// The programs that give Neovim's `unnamedplus` register a system clipboard, where
+    /// the system has none of its own, such as `wl-clipboard` on WSLg.
+    pub clipboard: &'static [Package],
 }
 
 /// Where Neovim comes from.
@@ -49,10 +52,11 @@ impl Module for Neovim {
     }
 
     fn footprint(&self, _ctx: &Context) -> Footprint {
-        let packages = match self.source {
+        let mut packages = match self.source {
             NeovimSource::Package => PACKAGES.to_vec(),
             NeovimSource::Release => Vec::new(),
         };
+        packages.extend_from_slice(self.clipboard);
         Footprint {
             packages,
             settings: Vec::new(),
@@ -64,6 +68,7 @@ impl Module for Neovim {
             NeovimSource::Package => ctx.install_packages(PACKAGES)?,
             NeovimSource::Release => RELEASE.install(ctx)?,
         }
+        ctx.install_packages(self.clipboard)?;
         ctx.deploy_config("nvim")
     }
 
@@ -72,6 +77,7 @@ impl Module for Neovim {
             NeovimSource::Package => verify_packages(ctx, PACKAGES)?,
             NeovimSource::Release => RELEASE.verify(ctx)?,
         }
+        verify_packages(ctx, self.clipboard)?;
         verify_package(ctx, "nvim")
     }
 

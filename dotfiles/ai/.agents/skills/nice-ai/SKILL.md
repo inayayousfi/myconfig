@@ -35,6 +35,8 @@ Keep out what changes often. The current state of something is not a rule: the t
 
 A rule a tool can enforce, such as a linter or a check, goes into that tool rather than into the text.
 
+A rule that stays in the text gets a test the agent runs on what it wrote or did, whenever an agent could follow the rule and still be unsure whether its work obeys it. A test is a short procedure in words that ends in a yes or a no, for example "remove the word; if the sentence still says the same thing, leave it removed". Without a test, an agent judges its own work by feel and finds it fine, because it reads what it meant instead of what is there. Write the test in words, since the rules that stay in the text are those no tool can enforce. To test a rule, picture an agent that has just followed it and wonders whether its work obeys. If the text gives it no procedure that settles the question, write one.
+
 Bring nothing of your own into the text without saying so. A rule I did not ask for is marked as yours until I settle it.
 
 ## Its place among the others

@@ -13,23 +13,23 @@ const HELP_DELAY = 500;
 // action, so the same physical key also works on an AZERTY layout. An entry without `text`
 // stays out of the list, and an entry without `keys` is only a line of the list.
 const ACTIONS = [
-  { label: "b", keys: ["b"], text: "Aller à…", act: () => run("mod.open", { name: "picker" }) },
-  { label: "t", keys: ["t"], text: "Nouvel onglet", act: () => run("tab.new") },
+  { label: "b", keys: ["b"], text: "Go to…", act: () => run("mod.open", { name: "picker" }) },
+  { label: "t", keys: ["t"], text: "New tab", act: () => run("tab.new") },
   // On AZERTY, the key where US layouts have `-` types `)`.
-  { label: "=", keys: ["="], text: "Découper à droite", act: () => run("pane.split", { direction: "right" }) },
-  { label: "-", keys: ["-", ")"], text: "Découper en bas", act: () => run("pane.split", { direction: "down" }) },
-  { label: "x", keys: ["x"], text: "Fermer le volet", act: () => run("pane.close") },
-  { label: "f", keys: ["f"], text: "Agrandir le volet", act: () => run("pane.zoom") },
-  { label: "h j k l", keys: [], text: "Aller au volet à gauche, en bas, en haut, à droite" },
+  { label: "=", keys: ["="], text: "Split right", act: () => run("pane.split", { direction: "right" }) },
+  { label: "-", keys: ["-", ")"], text: "Split down", act: () => run("pane.split", { direction: "down" }) },
+  { label: "x", keys: ["x"], text: "Close pane", act: () => run("pane.close") },
+  { label: "f", keys: ["f"], text: "Zoom pane", act: () => run("pane.zoom") },
+  { label: "h j k l", keys: [], text: "Go to the pane left, down, up, right" },
   { label: "h", keys: ["h"], act: () => run("pane.go", { direction: "left" }) },
   { label: "j", keys: ["j"], act: () => run("pane.go", { direction: "down" }) },
   { label: "k", keys: ["k"], act: () => run("pane.go", { direction: "up" }) },
   { label: "l", keys: ["l"], act: () => run("pane.go", { direction: "right" }) },
-  { label: "n", keys: ["n"], text: "Onglet suivant", act: () => run("tab.next") },
-  { label: "p", keys: ["p"], text: "Onglet précédent", act: () => run("tab.prev") },
-  { label: "↓", keys: ["down"], text: "Agent suivant", act: () => run("agent.next") },
-  { label: "↑", keys: ["up"], text: "Agent précédent", act: () => run("agent.prev") },
-  { label: "Espace", keys: ["space", " "], text: "Palette de commandes", act: () => run("app.palette") },
+  { label: "n", keys: ["n"], text: "Next tab", act: () => run("tab.next") },
+  { label: "p", keys: ["p"], text: "Previous tab", act: () => run("tab.prev") },
+  { label: "↓", keys: ["down"], text: "Next agent", act: () => run("agent.next") },
+  { label: "↑", keys: ["up"], text: "Previous agent", act: () => run("agent.prev") },
+  { label: "Space", keys: ["space", " "], text: "Command palette", act: () => run("app.palette") },
 ];
 
 // The digit row: US layouts type 1 to 9, AZERTY types these characters without Shift.
@@ -105,11 +105,11 @@ export default class Leader extends View {
         .border_color(t.input)
         .bg(t.popover)
         .text_size(13)
-        .child(div().pb(4).text_color(t.muted).child("Ctrl+B, puis…"))
+        .child(div().pb(4).text_color(t.muted).child("Ctrl+B, then…"))
         .children(ACTIONS.filter((a) => a.text).map((a) => row(a.label, a.text)))
-        .child(row("1 … 9", "Aller à l'onglet"))
-        .child(row("Ctrl+B", "Envoyer Ctrl+B au terminal"))
-        .child(row("Échap", "Annuler")),
+        .child(row("1 … 9", "Go to tab"))
+        .child(row("Ctrl+B", "Send Ctrl+B to the terminal"))
+        .child(row("Esc", "Cancel")),
     );
   }
 }

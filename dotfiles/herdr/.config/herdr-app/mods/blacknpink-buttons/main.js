@@ -27,18 +27,18 @@ const panelOn = (id) => {
 
 // null draws a separator.
 const TOP = [
-  ["goto", "search", "Aller à…", () => run("mod.open", { name: "picker" })],
-  ["palette", "terminal", "Commandes", () => run("app.palette")],
-  ["tab", "plus", "Nouvel onglet", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })],
+  ["goto", "search", "Go to…", () => run("mod.open", { name: "picker" })],
+  ["palette", "terminal", "Commands", () => run("app.palette")],
+  ["tab", "plus", "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })],
   null,
-  ["split-right", "panel-right", "Split à droite", () => run("pane.split", { direction: "right" })],
-  ["split-down", "panel-bottom", "Split en bas", () => run("pane.split", { direction: "down" })],
+  ["split-right", "panel-right", "Split right", () => run("pane.split", { direction: "right" })],
+  ["split-down", "panel-bottom", "Split down", () => run("pane.split", { direction: "down" })],
   null,
-  ["files", "files", "Fichiers", () => togglePanel("files"), () => panelOn("files")],
-  ["changes", "git-compare", "Changements", () => togglePanel("changes"), () => panelOn("changes")],
+  ["files", "files", "Files", () => togglePanel("files"), () => panelOn("files")],
+  ["changes", "git-compare", "Changes", () => togglePanel("changes"), () => panelOn("changes")],
 ];
 const BOTTOM = [
-  ["settings", "settings", "Réglages", () => run("app.settings")],
+  ["settings", "settings", "Settings", () => run("app.settings")],
 ];
 
 export default class Buttons extends View {

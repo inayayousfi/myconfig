@@ -14,6 +14,10 @@ The `herdr` module installs the app, the AUR package `herdr-app-bin`, on CachyOS
 - `mods/blacknpink-drawer` is a drawer floating at the left edge. At rest only its edge column shows: each space's avatar and each agent's program icon with its status. Hovering slides out the space and agent names over the terminals. It spans the window's height.
 - `mods/blacknpink-buttons` is a fixed column of icon buttons beside the drawer: go to, the command palette, new tab, split right and down, the Files and Changes panel, and settings.
 - `mods/blacknpink-tabs` is a copy of Herdr's `tabs` mod without its new-tab, Files and Changes buttons.
+- `keys.json` holds Herdr's default shortcuts plus Ctrl+B, which opens the `leader` mod.
+- `mods/leader` is a leader key in the tmux way: after Ctrl+B, one key runs one action, with nothing to hold. `b` opens Herdr's Go to menu, `t` opens a tab, `=` and `-` split right and down, `x` closes the pane, `f` zooms it, `h` `j` `k` `l` move between panes, `n` and `p` go to the next and previous tab, `1` to `9` go to a tab, the up and down arrows go to the previous and next agent, and Space opens the command palette. Ctrl+B again sends a real Ctrl+B to the terminal, and Esc cancels. The list of keys shows after half a second, as which-key does. On an AZERTY layout, the digit row and the `)` key do what they do at the same place on a US layout.
+
+Herdr keeps its own shortcuts up to date only while `keys.json` is untouched, so a shortcut that a new Herdr release adds must be copied into the package by hand.
 
 Herdr asks for window blur only through KDE's `org_kde_kwin_blur` protocol. KWin in Plasma 6.8 offers `ext_background_effect_manager_v1` instead, so the window stays see-through without blur.
 

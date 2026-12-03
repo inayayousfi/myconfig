@@ -16,7 +16,7 @@ use crate::{Context, ModuleResult, state::Change};
 /// programs write later would land inside the deployed tree. systemd ignores a linked
 /// drop-in directory, so those stay real directories as well. Each one applies only to a
 /// package that contains it.
-const UNFOLDED: [&str; 18] = [
+const UNFOLDED: [&str; 19] = [
     ".local/bin",
     ".claude",
     ".local/share/applications",
@@ -40,6 +40,7 @@ const UNFOLDED: [&str; 18] = [
     ".config/herdr-app/mods/blacknpink-buttons",
     ".config/herdr-app/mods/blacknpink-drawer",
     ".config/herdr-app/mods/blacknpink-tabs",
+    ".config/herdr-app/mods/leader",
 ];
 
 /// The embedded files of a config package, with paths relative to the package folder.

@@ -1,0 +1,17 @@
+<!-- Overview: the desktops in a row on top, the current one filled, and the open windows of
+     different sizes side by side below, as KWin's Overview shows them. Plasma draws it in the
+     theme's text color. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+ <style id="current-color-scheme">.ColorScheme-Text { color: #f1e8f8; }</style>
+ <g class="ColorScheme-Text">
+  <rect x="3" y="3" width="12" height="8" rx="2" fill="currentColor"/>
+  <rect x="19" y="4" width="10" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>
+  <rect x="34" y="4" width="10" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>
+  <rect x="4.25" y="16.25" width="21.5" height="27.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.5"/>
+  <rect x="4.25" y="16.25" width="21.5" height="5" rx="2.5" fill="currentColor"/>
+  <rect x="29.25" y="16.25" width="14.5" height="11.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.5"/>
+  <rect x="29.25" y="16.25" width="14.5" height="4" rx="2.5" fill="currentColor"/>
+  <rect x="29.25" y="31.25" width="14.5" height="12.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.5"/>
+  <rect x="29.25" y="31.25" width="14.5" height="4" rx="2.5" fill="currentColor"/>
+ </g>
+</svg>

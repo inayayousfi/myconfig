@@ -164,6 +164,45 @@ pub(crate) fn kde_settings() -> Vec<(Setting, &'static str)> {
         "Indexing-Enabled",
         "false",
     );
+    // KRunner opens in the middle of the screen and completes from its history at once.
+    add("krunnerrc", &["General"], "FreeFloating", "true");
+    add(
+        "krunnerrc",
+        &["General"],
+        "historyBehavior",
+        "ImmediateCompletion",
+    );
+    add("dolphinrc", &["MainWindow"], "MenuBar", "Disabled");
+    add(
+        "dolphinrc",
+        &["KFileDialog Settings"],
+        "Places Icons Auto-resize",
+        "false",
+    );
+    add(
+        "dolphinrc",
+        &["KFileDialog Settings"],
+        "Places Icons Static Size",
+        "22",
+    );
+    // The open and save dialogs show hidden files in a detailed tree.
+    for (key, value) in [
+        ("Allow Expansion", "false"),
+        ("Automatically select filename extension", "true"),
+        ("Breadcrumb Navigation", "true"),
+        ("Show Full Path", "false"),
+        ("Show Inline Previews", "true"),
+        ("Show Preview", "false"),
+        ("Show Speedbar", "true"),
+        ("Show hidden files", "true"),
+        ("Sort by", "Name"),
+        ("Sort directories first", "true"),
+        ("Sort hidden files last", "false"),
+        ("Sort reversed", "false"),
+        ("View Style", "DetailTree"),
+    ] {
+        add("kdeglobals", &["KFileDialog Settings"], key, value);
+    }
     add("plasmaparc", &["General"], "RaiseMaximumVolume", "true");
     // Breeze draws its menus see-through, and KWin blurs what shows behind them.
     add("breezerc", &["Style"], "MenuOpacity", "80");

@@ -28,6 +28,8 @@ The `plasma` package installs the Lilas color scheme, a dark lilac scheme that r
 
 Breeze draws menus at 80% opacity, and KWin blurs what shows behind them. The blur strength is 3 out of 15, so the wallpaper stays recognizable behind the bars and menus.
 
+KRunner opens in the middle of the screen instead of under the top edge, and completes what you type from its history at once. Dolphin hides its menu bar. The open and save dialogs show hidden files in a detailed tree, with folders first.
+
 The session uses a US keyboard layout whose right Alt key is the Compose key: press and release it, then type a sequence such as `'` `e` for é. The login and lock screens keep the system layout from `localectl`.
 
 The interface uses IBM Plex Sans and the fixed-width font is BlexMono Nerd Font Mono, the IBM Plex Mono copy with Nerd Font icons. The `plasma` package's fontconfig file makes IBM Plex Sans, IBM Plex Serif and BlexMono Nerd Font Mono the defaults for programs that ask for sans-serif, serif or monospace text.

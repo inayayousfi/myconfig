@@ -1,6 +1,6 @@
 ---
 name: talk
-description: Use when I want to talk something through rather than get something done, whether to understand it, explore an idea, test it against you, learn, or find the answer to a problem. I usually say "let's talk", "let's talk about it", "just talking", or ask for alternatives. Also use it when I say "this bothers me" about an answer, which reopens the talk.
+description: Use when I want to talk something through rather than get something done, whether to understand it, explore an idea, test it against you, or find the answer to a problem. I usually say "let's talk", "let's talk about it", "just talking", or ask for alternatives. Also use it when I say "this bothers me" about an answer, which reopens the talk.
 ---
 
 # talk

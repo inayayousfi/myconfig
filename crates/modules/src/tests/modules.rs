@@ -679,8 +679,9 @@ fn kanata_started_by_the_kde_tray_is_not_enabled_on_its_own() {
         "myconfig-kanata-tray.service"
     ));
     assert_eq!(
-        kde(&sandbox, "kglobalshortcutsrc/kwin/Overview").as_deref(),
-        Some("Meta+W,Meta+W,Toggle Overview")
+        kde(&sandbox, "kglobalshortcutsrc/kwin/Overview"),
+        None,
+        "kde-plasma owns the KWin shortcuts"
     );
     assert_eq!(
         sandbox.calls("stop myconfig-kanata.service"),
@@ -1287,7 +1288,10 @@ fn kde_keys_in_this_module_are_the_approved_values() {
             .borrow_mut()
             .begin(crate::state::Action::Install)
             .unwrap();
-        for (setting, value) in crate::kde_plasma::kde_settings() {
+        for (setting, value) in crate::kde_plasma::kde_settings()
+            .into_iter()
+            .chain(crate::kde_plasma::kwin_shortcuts())
+        {
             ctx.set(setting, value).unwrap();
         }
     });
@@ -1316,6 +1320,18 @@ fn kde_keys_in_this_module_are_the_approved_values() {
             "Search\tAlt+F2\tMeta+Space",
         ),
         ("baloofilerc/Basic Settings/Indexing-Enabled", "false"),
+        (
+            "kglobalshortcutsrc/kwin/Switch One Desktop to the Left",
+            "Meta+Left\tMeta+Ctrl+Left,Meta+Ctrl+Left,Switch One Desktop to the Left",
+        ),
+        (
+            "kglobalshortcutsrc/kwin/Overview",
+            "Meta+Up,Meta+W,Toggle Overview",
+        ),
+        (
+            "kglobalshortcutsrc/kwin/Window Quick Tile Top",
+            "none,Meta+Up,Quick Tile Window to the Top",
+        ),
         ("krunnerrc/General/FreeFloating", "true"),
         ("dolphinrc/MainWindow/MenuBar", "Disabled"),
         ("kdeglobals/KFileDialog Settings/Show hidden files", "true"),

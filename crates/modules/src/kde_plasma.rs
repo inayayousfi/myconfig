@@ -270,6 +270,44 @@ pub(crate) fn kde_settings() -> Vec<(Setting, &'static str)> {
 /// The picture-in-picture window rule. KWin rule values: `titlematch` 3 is a regular
 /// expression, and a rule type of 2 forces the property. Firefox titles its French player
 /// "Incrustation vidéo".
+/// The KWin shortcuts this module sets. Each value is the keys, KWin's default keys and a
+/// label, separated by commas; KWin rewrites the label in the session's language.
+pub(crate) fn kwin_shortcuts() -> Vec<(Setting, &'static str)> {
+    [
+        // Meta and the arrows move between desktops and open Overview, as on macOS. The
+        // windows stay maximized, so the keys no longer tile them to a side.
+        (
+            "Switch One Desktop to the Left",
+            "Meta+Left\tMeta+Ctrl+Left,Meta+Ctrl+Left,Switch One Desktop to the Left",
+        ),
+        (
+            "Switch One Desktop to the Right",
+            "Meta+Right\tMeta+Ctrl+Right,Meta+Ctrl+Right,Switch One Desktop to the Right",
+        ),
+        ("Overview", "Meta+Up,Meta+W,Toggle Overview"),
+        (
+            "Window Quick Tile Left",
+            "none,Meta+Left,Quick Tile Window to the Left",
+        ),
+        (
+            "Window Quick Tile Right",
+            "none,Meta+Right,Quick Tile Window to the Right",
+        ),
+        (
+            "Window Quick Tile Top",
+            "none,Meta+Up,Quick Tile Window to the Top",
+        ),
+    ]
+    .into_iter()
+    .map(|(key, value)| (Setting::kde("kglobalshortcutsrc", &["kwin"], key), value))
+    .collect()
+}
+
+/// The keys of a KWin shortcut value, without its default keys and its label.
+fn shortcut_keys(value: &str) -> &str {
+    value.split(',').next().unwrap_or_default()
+}
+
 fn window_rule_settings() -> Vec<(Setting, &'static str)> {
     [
         (
@@ -494,7 +532,7 @@ impl Module for KdePlasma {
         for (setting, value) in lock_screen_settings(home) {
             ctx.set(setting, &value)?;
         }
-        for (setting, value) in kde_settings() {
+        for (setting, value) in kde_settings().into_iter().chain(kwin_shortcuts()) {
             ctx.set(setting, value)?;
         }
         configure_window_rules(ctx)?;
@@ -574,6 +612,14 @@ impl Module for KdePlasma {
                 return Err(format!("{} is not {value}", setting.describe()).into());
             }
         }
+        for (setting, value) in kwin_shortcuts() {
+            let keys = setting.read(ctx)?;
+            if keys.as_deref().map(shortcut_keys) != Some(shortcut_keys(value)) {
+                return Err(
+                    format!("{} is not {}", setting.describe(), shortcut_keys(value)).into(),
+                );
+            }
+        }
         let rules = rule_list(rules_ordered(ctx)?)
             .read(ctx)?
             .unwrap_or_default();
@@ -588,5 +634,21 @@ impl Module for KdePlasma {
 
     fn remove(&self, _ctx: &Context) -> ModuleResult {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shortcut_keys;
+
+    #[test]
+    fn a_shortcut_is_checked_by_its_keys_whatever_the_label_language() {
+        let written = "Meta+Up,Meta+W,Toggle Overview";
+        let rewritten = "Meta+Up,Meta+W,Basculer vers l'aperçu";
+        assert_eq!(shortcut_keys(written), shortcut_keys(rewritten));
+        assert_ne!(
+            shortcut_keys(written),
+            shortcut_keys("Meta+W,Meta+W,Toggle Overview")
+        );
     }
 }

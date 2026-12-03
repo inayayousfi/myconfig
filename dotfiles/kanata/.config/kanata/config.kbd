@@ -34,7 +34,7 @@
 
   scroll-up   (mwheel-up 50 120)
   scroll-down (mwheel-down 50 120)
-  overview    M-w
+  overview    M-up
 )
 
 (deflayer off

@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use embedded_dotfiles::WINDOWS_ASSETS;
 use xshell::cmd;
 
 use crate::{
@@ -28,6 +29,8 @@ type Value<T> = ModuleResult<T>;
 const ARCH_ASSET: &str = "myconfig-arch-wsl-x86_64-unknown-linux-musl";
 const WSL_CONFIG: &str = "[general]\ninstanceIdleTimeout=-1\n\n[wsl2]\nvmIdleTimeout=-1\n";
 const SHORTCUT: &str = "myconfig-wsl-autostart.lnk";
+/// The script that the logon shortcut runs, under the home directory.
+const AUTOSTART_SCRIPT: &str = ".local/bin/wsl-autostart.ps1";
 const SHUTDOWN_QUESTION: &str =
     "The setup will shut down all running WSL distributions to apply Arch WSL settings. Continue?";
 
@@ -412,6 +415,12 @@ fn configure_shell(ctx: &Context, distro: &str, user: &str) -> ModuleResult {
 
 fn configure_autostart(ctx: &Context, distro: &str) -> ModuleResult {
     ctx.write_file(&ctx.home.join(".wslconfig"), WSL_CONFIG.as_bytes(), false)?;
+    let script = ctx.home.join(AUTOSTART_SCRIPT);
+    ctx.write_file(
+        &script,
+        WINDOWS_ASSETS.dotfiles.bin.wsl_autostart_ps1.content,
+        false,
+    )?;
     let root = ctx
         .shell
         .var_os("SystemRoot")
@@ -427,7 +436,8 @@ fn configure_autostart(ctx: &Context, distro: &str) -> ModuleResult {
             name: SHORTCUT,
             target: &windows_powershell,
             arguments: &format!(
-                "-NoLogo -NoProfile -WindowStyle Hidden -Command \"wsl.exe -d {distro} --exec /bin/true\""
+                "-NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{}\" -Distro {distro}",
+                script.display()
             ),
             working_directory: ctx.home,
             description: &format!(
@@ -545,6 +555,11 @@ impl Module for ArchWsl {
         }
         if !startup_directory(ctx)?.join(SHORTCUT).is_file() {
             return Err("the WSL logon shortcut is missing".into());
+        }
+        if fs::read(ctx.home.join(AUTOSTART_SCRIPT))?
+            != WINDOWS_ASSETS.dotfiles.bin.wsl_autostart_ps1.content
+        {
+            return Err(format!("~/{AUTOSTART_SCRIPT} differs from the repository").into());
         }
         Ok(())
     }

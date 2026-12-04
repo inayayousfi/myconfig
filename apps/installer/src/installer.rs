@@ -93,6 +93,10 @@ fn screens(save_answers: Option<PathBuf>, paths: Paths) -> ExitCode {
     }
 }
 
+/// The exit status of a finished install whose comfort modules did not all pass: the system
+/// works, and `inayos install` after the first login tries them again.
+const COMFORT_FAILED_EXIT: u8 = 2;
+
 fn install_from_file(answers: PathBuf, paths: Paths) -> ExitCode {
     let Paths {
         log,
@@ -121,6 +125,7 @@ fn install_from_file(answers: PathBuf, paths: Paths) -> ExitCode {
     // The install reported where the recovery key file is; the key itself stays off the
     // terminal and the log.
     match install(&answers, &settings, &RealHost, &console) {
+        Ok(installed) if installed.comfort_failed => ExitCode::from(COMFORT_FAILED_EXIT),
         Ok(_) => ExitCode::SUCCESS,
         Err(failure) => {
             console.error(&failure.to_string());

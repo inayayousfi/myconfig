@@ -51,6 +51,9 @@ pub struct Installed {
     pub recovery_key: Option<RecoveryKey>,
     /// Where the new system keeps a copy of the recovery key, as that system sees it.
     pub recovery_key_file: Option<PathBuf>,
+    /// Whether some comfort modules failed. The system works without them, and the
+    /// interface tells the user to run `inayos install` after the first login.
+    pub comfort_failed: bool,
 }
 
 /// Installs InayOS on the disk the answers name. The machine does not reboot: the caller
@@ -84,7 +87,7 @@ pub fn install(
             disk::prepare(&m, &checked.disk, &answers.user.username).map_err(at(Stage::Disk))?;
         system::install(&m, answers, settings, volumes.as_ref()).map_err(at(Stage::System))?;
         let user = user::create(&m, answers, checked.kept_owner).map_err(at(Stage::User))?;
-        configuration::run(&m, answers, &user, checked.modules.as_deref())
+        made.comfort_failed = !configuration::run(&m, answers, &user, &checked.modules)
             .map_err(at(Stage::Configuration))?;
         if let Some(volumes) = volumes {
             encryption::enroll(&m, &volumes, &user, &mut made).map_err(at(Stage::Keys))?;
@@ -95,7 +98,11 @@ pub fn install(
     let cleanup = finish(&m, settings, answers.security.encryption);
     match result {
         Ok(()) if cleanup.is_empty() => {
-            sink.step("InayOS is installed");
+            sink.step(if made.comfort_failed {
+                "InayOS is installed, without some optional modules"
+            } else {
+                "InayOS is installed"
+            });
             Ok(made)
         }
         Ok(()) => {

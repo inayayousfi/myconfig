@@ -9,10 +9,34 @@ use crate::{
 
 const PASSWORD: &str = "s3cret-pass";
 const WIFI_PASSWORD: &str = "w1fi-pass";
-const INSTALL: &str = "arch-chroot -S -u tester /mnt env SYSTEMD_OFFLINE=1 TMPDIR=/var/tmp /usr/bin/inayos \
-                       install --installer-mode --answers /var/tmp/inayos-answers.json";
-const VERIFY: &str = "arch-chroot -S -u tester /mnt env SYSTEMD_OFFLINE=1 TMPDIR=/var/tmp /usr/bin/inayos \
-                      verify --installer-mode";
+/// `inayos` with `$args`, run as the new user in the new system.
+macro_rules! inayos {
+    ($args:literal) => {
+        concat!(
+            "arch-chroot -S -u tester /mnt env SYSTEMD_OFFLINE=1 TMPDIR=/var/tmp /usr/bin/inayos ",
+            $args
+        )
+    };
+}
+const INSTALL_COMMAND: &str =
+    inayos!("install --installer-mode --answers /var/tmp/inayos-answers.json");
+const VERIFY_COMMAND: &str = inayos!("verify --installer-mode");
+/// The profile of `live_system`: base, refind and kde-plasma are locked, secure-boot is
+/// vital when the answers turn it on, and login is a comfort module.
+const LIST_NEEDS: &str = "/usr/local/lib/inayos/inayos list --needs";
+const PROFILE: &str = "base:\nrefind: base\nsecure-boot: refind\nkde-plasma: base\nlogin: base\n";
+const INSTALL: &str = inayos!(
+    "install --installer-mode --answers /var/tmp/inayos-answers.json base refind kde-plasma"
+);
+const INSTALL_COMFORT: &str =
+    inayos!("install --installer-mode --answers /var/tmp/inayos-answers.json login");
+const VERIFY: &str = inayos!("verify --installer-mode base refind kde-plasma");
+const VERIFY_COMFORT: &str = inayos!("verify --installer-mode login");
+const INSTALL_SECURE_BOOT: &str = inayos!(
+    "install --installer-mode --answers /var/tmp/inayos-answers.json base refind secure-boot kde-plasma"
+);
+const VERIFY_SECURE_BOOT: &str =
+    inayos!("verify --installer-mode base refind secure-boot kde-plasma");
 
 fn answers(disk: &str, extra: &str) -> Answers {
     Answers::parse(&format!(
@@ -61,6 +85,7 @@ fn live_system() -> FakeHost {
     let host = FakeHost::default();
     host.dir("/sys/firmware/efi/efivars", (0, 0));
     host.file("/usr/local/lib/inayos/inayos", "binary");
+    host.respond(LIST_NEEDS, [ok(PROFILE)]);
     host.file("/usr/local/lib/inayos/repo/inayos.db", "");
     host.file("/etc/pacman.conf", LIVE_PACMAN_CONF);
     host.file("/usr/share/zoneinfo/Europe/Paris", "");
@@ -188,7 +213,9 @@ fn a_wiped_disk_gets_the_default_layout_a_base_system_a_user_and_the_modules() {
         "arch-chroot /mnt useradd -m -G wheel -c Tester tester".into(),
         "arch-chroot /mnt chpasswd".into(),
         INSTALL.into(),
+        INSTALL_COMFORT.into(),
         VERIFY.into(),
+        VERIFY_COMFORT.into(),
         "umount -R /mnt".into(),
     ]);
     assert_eq!(host.actions(), expected);
@@ -373,7 +400,9 @@ fn a_reinstall_formats_only_the_system_and_keeps_the_owner_of_the_home_folder() 
         "arch-chroot /mnt useradd -m -G wheel -c Tester -u 1001 -g 1002 tester".into(),
         "arch-chroot /mnt chpasswd".into(),
         INSTALL.into(),
+        INSTALL_COMFORT.into(),
         VERIFY.into(),
+        VERIFY_COMFORT.into(),
         "umount -R /mnt".into(),
     ]);
     assert_eq!(host.actions(), expected);
@@ -597,7 +626,9 @@ fn a_shrink_keeps_the_home_folders_and_puts_the_system_after_them() {
         "arch-chroot /mnt useradd -m -G wheel -c Tester -u 1000 -g 1000 tester".into(),
         "arch-chroot /mnt chpasswd".into(),
         INSTALL.into(),
+        INSTALL_COMFORT.into(),
         VERIFY.into(),
+        VERIFY_COMFORT.into(),
         "umount -R /mnt".into(),
     ]);
     assert_eq!(host.actions(), expected);
@@ -898,7 +929,9 @@ fn beside_windows_shrinks_windows_and_puts_the_system_and_home_after_it() {
         "arch-chroot /mnt useradd -m -G wheel -c Tester tester".into(),
         "arch-chroot /mnt chpasswd".into(),
         INSTALL.into(),
+        INSTALL_COMFORT.into(),
         VERIFY.into(),
+        VERIFY_COMFORT.into(),
         "umount -R /mnt".into(),
     ]);
     assert_eq!(host.actions(), expected);
@@ -1088,8 +1121,8 @@ fn beside_windows_refuses_in_the_checks_with_the_disk_screen_words_and_leaves_th
 fn skipped_modules_leave_the_rest_of_the_profile_in_order() {
     let host = live_system();
     host.respond(
-        "/usr/local/lib/inayos/inayos list",
-        [ok("base\nssh\nlogin\nkde-plasma\n")],
+        LIST_NEEDS,
+        [ok("base:\nssh:\nlogin:\nchrome: base\nkde-plasma: base\n")],
     );
     install(
         &answers(
@@ -1102,11 +1135,13 @@ fn skipped_modules_leave_the_rest_of_the_profile_in_order() {
     )
     .unwrap();
     let actions = host.actions();
-    assert!(actions.contains(&format!("{INSTALL} base kde-plasma")));
-    assert!(actions.contains(&format!("{VERIFY} base kde-plasma")));
+    assert!(actions.contains(&format!("{INSTALL_COMMAND} base kde-plasma")));
+    assert!(actions.contains(&format!("{INSTALL_COMMAND} chrome")));
+    assert!(actions.contains(&format!("{VERIFY_COMMAND} base kde-plasma")));
+    assert!(actions.contains(&format!("{VERIFY_COMMAND} chrome")));
 
     let host = live_system();
-    host.respond("/usr/local/lib/inayos/inayos list", [ok("base\n")]);
+    host.respond(LIST_NEEDS, [ok("base:\n")]);
     let failure = install(
         &answers(
             "choice = \"wipe-disk\"\ndevice = \"/dev/vda\"\nsystem_size_gib = 40",
@@ -1168,24 +1203,27 @@ fn setup_mode(host: &FakeHost, on: bool) {
 
 #[test]
 fn the_secure_boot_answer_chooses_whether_the_secure_boot_module_runs() {
-    let profile = "/usr/local/lib/inayos/inayos list";
     let host = live_system();
-    host.respond(profile, [ok("base\nrefind\nsecure-boot\nboot-guard\n")]);
     install(&wipe(), &settings(), &host, &FakeSink::default()).unwrap();
     let actions = host.actions();
-    assert!(actions.contains(&format!("{INSTALL} base refind boot-guard")));
-    assert!(actions.contains(&format!("{VERIFY} base refind boot-guard")));
+    assert!(actions.contains(&INSTALL.to_owned()));
+    assert!(actions.contains(&VERIFY.to_owned()));
 
     let host = live_system();
-    host.respond(profile, [ok("base\nrefind\nsecure-boot\nboot-guard\n")]);
     setup_mode(&host, true);
     host.file(FIRMWARE_DEFAULT_DB, "\u{6}\0\0\0db");
     host.writes_when_run(ENROLL, SETUP_MODE, "\u{6}\0\0\0\0");
     install(&secure_boot(), &settings(), &host, &FakeSink::default()).unwrap();
     let actions = host.actions();
-    let installed = actions.iter().position(|a| a == INSTALL).unwrap();
+    let installed = actions
+        .iter()
+        .position(|a| a == INSTALL_SECURE_BOOT)
+        .unwrap();
     let enrolled = actions.iter().position(|a| a == ENROLL).unwrap();
-    let verified = actions.iter().position(|a| a == VERIFY).unwrap();
+    let verified = actions
+        .iter()
+        .position(|a| a == VERIFY_SECURE_BOOT)
+        .unwrap();
     assert!(installed < enrolled && enrolled < verified, "{actions:?}");
     // The guard signs its images only once the keys are enrolled.
     let guarded = actions
@@ -1213,7 +1251,7 @@ fn the_keys_are_enrolled_only_after_the_install_passed_and_must_reach_the_firmwa
     // A failed install leaves the firmware in Setup Mode, so the stick still starts.
     let host = live_system();
     setup_mode(&host, true);
-    host.respond(INSTALL, [exit(1)]);
+    host.respond(INSTALL_SECURE_BOOT, [exit(1)]);
     let failure = install(&secure_boot(), &settings(), &host, &FakeSink::default()).unwrap_err();
     assert_eq!(failure.stage, Stage::Configuration);
     assert!(!host.actions().iter().any(|a| a == ENROLL));
@@ -1227,7 +1265,7 @@ fn the_keys_are_enrolled_only_after_the_install_passed_and_must_reach_the_firmwa
         "{:?}",
         failure.error
     );
-    assert!(!host.actions().iter().any(|a| a == VERIFY));
+    assert!(!host.actions().iter().any(|a| a == VERIFY_SECURE_BOOT));
 }
 
 #[test]
@@ -1399,7 +1437,7 @@ fn an_encrypted_install_opens_with_a_temporary_key_then_leaves_only_the_recovery
     // Once the modules passed: the recovery key on both volumes, the TPM slot without
     // measurements on both, then the temporary key out of both, and the volumes closed after
     // the unmount.
-    let verified = actions.iter().position(|a| a == VERIFY).unwrap();
+    let verified = actions.iter().position(|a| a == VERIFY_COMFORT).unwrap();
     assert_eq!(
         actions[verified + 1..],
         [
@@ -1506,18 +1544,24 @@ fn an_encrypted_install_opens_with_a_temporary_key_then_leaves_only_the_recovery
 
 #[test]
 fn an_encrypted_install_without_the_encryption_answer_skips_the_encryption_module() {
-    let profile = "/usr/local/lib/inayos/inayos list";
+    let profile = "base:\nencryption:\nrefind: base\n";
     let host = live_system();
-    host.respond(profile, [ok("base\nencryption\nrefind\n")]);
+    host.respond(LIST_NEEDS, [ok(profile)]);
     install(&wipe(), &settings(), &host, &FakeSink::default()).unwrap();
-    assert!(host.actions().contains(&format!("{INSTALL} base refind")));
+    assert!(
+        host.actions()
+            .contains(&format!("{INSTALL_COMMAND} base refind"))
+    );
     assert!(!host.actions().iter().any(|a| a.starts_with("cryptsetup")));
 
+    // The encryption module the answers turn on is vital.
     let host = tpm_system();
-    host.respond(profile, [ok("base\nencryption\nrefind\n")]);
+    host.respond(LIST_NEEDS, [ok(profile)]);
     install(&encrypted(), &settings(), &host, &FakeSink::default()).unwrap();
-    // Without skipped modules the whole profile runs.
-    assert!(host.actions().contains(&INSTALL.to_owned()));
+    assert!(
+        host.actions()
+            .contains(&format!("{INSTALL_COMMAND} base encryption refind"))
+    );
 }
 
 #[test]
@@ -1706,4 +1750,45 @@ fn the_live_keyring_is_ready_before_pacstrap() {
         .position(|a| a.starts_with("pacstrap "))
         .unwrap();
     assert!(ready < pacstrap, "{actions:?}");
+}
+
+#[test]
+fn a_failed_comfort_module_leaves_a_finished_system_that_says_so() {
+    // A failed install of comfort modules still verifies the vital ones.
+    let host = live_system();
+    host.respond(INSTALL_COMFORT, [exit(1)]);
+    let sink = FakeSink::default();
+    let installed = install(&wipe(), &settings(), &host, &sink).unwrap();
+    assert!(installed.comfort_failed);
+    let actions = host.actions();
+    assert!(actions.contains(&VERIFY.to_owned()));
+    assert!(!actions.contains(&VERIFY_COMFORT.to_owned()));
+    let reported = sink.all().join("\n");
+    assert!(
+        reported.contains("run `inayos install` to try them again"),
+        "{reported}"
+    );
+
+    // So does a failed verify of comfort modules.
+    let host = live_system();
+    host.respond(VERIFY_COMFORT, [exit(1)]);
+    assert!(
+        install(&wipe(), &settings(), &host, &FakeSink::default())
+            .unwrap()
+            .comfort_failed
+    );
+
+    // A failed vital module stops the install before the comfort modules.
+    let host = live_system();
+    host.respond(INSTALL, [exit(1)]);
+    let failure = install(&wipe(), &settings(), &host, &FakeSink::default()).unwrap_err();
+    assert_eq!(failure.stage, Stage::Configuration);
+    assert!(!host.actions().contains(&INSTALL_COMFORT.to_owned()));
+
+    let host = live_system();
+    assert!(
+        !install(&wipe(), &settings(), &host, &FakeSink::default())
+            .unwrap()
+            .comfort_failed
+    );
 }

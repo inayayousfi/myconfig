@@ -1,9 +1,11 @@
 //! Runs `inayos install` and `inayos verify` as the user inside the new system, in installer
-//! mode. With Secure Boot, it enrolls the keys of the new system between the two, once the
+//! mode: first for the vital modules, whose failure stops the install, then for the comfort
+//! modules, whose failure leaves a working system that names them. With Secure Boot, it
+//! enrolls the keys of the new system between the installs and the verifies, once the vital
 //! install has passed.
 use std::path::Path;
 
-use super::{Machine, TARGET, user::NewUser};
+use super::{Machine, TARGET, checks::ModulePlan, user::NewUser};
 use crate::{Answers, Error, host::Command, inventory, modules::SECURE_BOOT_MODULE};
 
 /// Where the `inayos` package puts the InayOS binary in the new system.
@@ -14,29 +16,45 @@ pub(crate) const GUARD_BINARY: &str = "/usr/bin/inayos-guard";
 /// `arch-chroot -S` mounts an empty `/tmp`, so the file lives in `/var/tmp`.
 pub(crate) const QUESTIONS: &str = "/var/tmp/inayos-answers.json";
 
+/// Runs the modules of `plan`. Returns whether every comfort module installed and verified;
+/// a vital failure is an error.
 pub(crate) fn run(
     m: &Machine,
     answers: &Answers,
     user: &NewUser,
-    modules: Option<&[String]>,
-) -> Result<(), Error> {
+    plan: &ModulePlan,
+) -> Result<bool, Error> {
     let questions = in_target(QUESTIONS);
     let json = serde_json::to_string_pretty(&answers.questions)
         .expect("a map of strings to booleans always serializes");
     m.write(&questions, &json, 0o600)?;
     m.chown(&questions, user.uid, user.gid)?;
 
-    m.sink.step("Installing the InayOS modules");
-    let mut install =
-        as_user(&user.name).args(["install", "--installer-mode", "--answers", QUESTIONS]);
-    if let Some(modules) = modules {
-        install = install.args(modules.iter().cloned());
-    }
-    m.run(install)?;
+    let install = |modules: &[String]| {
+        as_user(&user.name)
+            .args(["install", "--installer-mode", "--answers", QUESTIONS])
+            .args(modules.iter().cloned())
+    };
+    let verify = |modules: &[String]| {
+        as_user(&user.name)
+            .args(["verify", "--installer-mode"])
+            .args(modules.iter().cloned())
+    };
 
-    let secure_boot = answers.security.secure_boot
-        && modules.is_none_or(|kept| kept.iter().any(|name| name == SECURE_BOOT_MODULE));
-    if secure_boot {
+    // `inayos install` without names installs the whole profile, so an empty list runs
+    // nothing.
+    if !plan.vital.is_empty() {
+        m.sink.step("Installing the vital InayOS modules");
+        m.run(install(&plan.vital))?;
+    }
+    let mut comfort_passed = plan.comfort.is_empty()
+        || comfort(
+            m,
+            "Installing the other InayOS modules",
+            install(&plan.comfort),
+        )?;
+
+    if plan.vital.iter().any(|name| name == SECURE_BOOT_MODULE) {
         enroll_keys(m)?;
         // The guard built its images while Secure Boot was still off, so they are unsigned
         // until it checks again with the keys enrolled.
@@ -44,14 +62,34 @@ pub(crate) fn run(
         m.run(Command::action("arch-chroot").args([TARGET, GUARD_BINARY, "check-update"]))?;
     }
 
-    m.sink.step("Verifying the InayOS modules");
-    let mut verify = as_user(&user.name).args(["verify", "--installer-mode"]);
-    if let Some(modules) = modules {
-        verify = verify.args(modules.iter().cloned());
+    if !plan.vital.is_empty() {
+        m.sink.step("Verifying the vital InayOS modules");
+        m.run(verify(&plan.vital))?;
     }
-    m.run(verify)?;
-    Ok(())
+    if comfort_passed && !plan.comfort.is_empty() {
+        comfort_passed = comfort(
+            m,
+            "Verifying the other InayOS modules",
+            verify(&plan.comfort),
+        )?;
+    }
+    Ok(comfort_passed)
 }
+
+/// Runs `command` for comfort modules and returns whether it passed. Its failure is no error:
+/// the module runner has named the failed modules in the output.
+fn comfort(m: &Machine, step: &str, command: Command) -> Result<bool, Error> {
+    m.sink.step(step);
+    let passed = m.run_any(&command)?.success();
+    if !passed {
+        m.sink.step(COMFORT_FAILED);
+    }
+    Ok(passed)
+}
+
+/// What the install says when comfort modules failed.
+pub(crate) const COMFORT_FAILED: &str = "Some optional InayOS modules failed. The system works without them: \
+     after the first login, run `inayos install` to try them again";
 
 /// The firmware's built-in signature database.
 const FIRMWARE_DEFAULT_DB: &str =

@@ -7,6 +7,7 @@ use std::{
     cell::RefCell,
     path::{Path, PathBuf},
     process::ExitCode,
+    time::Duration,
 };
 
 use clap::{Parser, Subcommand};
@@ -221,6 +222,9 @@ fn set_session_bus(shell: &Shell) {
 fn set_session_bus(_shell: &Shell) {}
 
 /// Opens the recorded state and builds the context for one action.
+/// The waits before each new try of a module that failed in installer mode.
+const INSTALLER_RETRY_WAITS: [Duration; 2] = [Duration::from_secs(15), Duration::from_secs(60)];
+
 fn with_context<T>(
     package_system: PackageSystem,
     io: &dyn Interaction,
@@ -244,8 +248,13 @@ fn with_context<T>(
         }
     };
     let state = RefCell::new(StateStore::open_user(&home)?);
-    let ctx =
+    let mut ctx =
         Context::new(package_system, &shell, Path::new(&home), io, &state).with_run_mode(mode);
+    // Nobody watches an installer-mode run, so a failed module gets two more tries before
+    // the installer sees the failure. A run with a person would ask its questions again.
+    if mode == RunMode::Installer {
+        ctx = ctx.with_retry_waits(&INSTALLER_RETRY_WAITS);
+    }
     action(&ctx)
 }
 

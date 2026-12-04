@@ -12,7 +12,7 @@ use crate::{
     hibernation,
     host::Command,
     inventory,
-    modules::{ENCRYPTION_MODULE, SECURE_BOOT_MODULE},
+    modules::{self, ENCRYPTION_MODULE, SECURE_BOOT_MODULE},
     parse::{self, BlockDevice, GptEntry, TableRow},
     sizes::{self, BesideLayout, ShrinkPlan, WipeLayout},
     windows,
@@ -62,9 +62,8 @@ pub(crate) enum DiskWork {
 /// What the checks found.
 pub(crate) struct Checked {
     pub disk: DiskWork,
-    /// The modules to install, in profile order, when the answers skip some. None installs
-    /// the whole profile.
-    pub modules: Option<Vec<String>>,
+    /// The modules to install, split by what a failure of each means.
+    pub modules: ModulePlan,
     /// The user and group ids that own the user's kept home folder, which the new user
     /// takes over. None when no home folder of that name is kept.
     pub kept_owner: Option<(u32, u32)>,
@@ -105,7 +104,7 @@ pub(crate) fn check(m: &Machine, answers: &Answers, settings: &Settings) -> Resu
             path: settings.repository.clone(),
         });
     }
-    let modules = kept_modules(m, answers, settings)?;
+    let modules = module_plan(m, answers, settings)?;
 
     if !m.exists(&Path::new("/usr/share/zoneinfo").join(&answers.timezone)) {
         return Err(Error::UnknownTimezone {
@@ -159,55 +158,59 @@ pub(crate) fn check(m: &Machine, answers: &Answers, settings: &Settings) -> Resu
     })
 }
 
-/// The profile modules minus the skipped ones, when the answers skip any. Without Secure
-/// Boot in the answers, the secure-boot module is skipped too, and without encryption, the
-/// encryption module.
-fn kept_modules(
-    m: &Machine,
-    answers: &Answers,
-    settings: &Settings,
-) -> Result<Option<Vec<String>>, Error> {
-    let answered_off: Vec<&str> = [
-        (answers.security.secure_boot, SECURE_BOOT_MODULE),
-        (answers.security.encryption, ENCRYPTION_MODULE),
-    ]
-    .into_iter()
-    .filter(|(on, _)| !on)
-    .map(|(_, module)| module)
-    .collect();
-    if answers.skip.is_empty() && answered_off.is_empty() {
-        return Ok(None);
-    }
-    let binary = settings.system_binary.to_string_lossy();
-    let listed = m.query(Command::query(&binary).arg("list"))?;
-    let profile: Vec<&str> = listed
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
+/// The modules to install, in profile order, split by what a failure of each means for the
+/// new system.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ModulePlan {
+    /// The locked modules, the security modules the answers turn on, and every module they
+    /// hard-need. Without one of them the system cannot be trusted to start or be used, so
+    /// a failure stops the install.
+    pub vital: Vec<String>,
+    /// The other kept modules. A failure leaves a working system, on which `inayos install`
+    /// can try them again.
+    pub comfort: Vec<String>,
+}
+
+/// Splits the profile modules minus the skipped ones into vital and comfort modules. Without
+/// Secure Boot in the answers, the secure-boot module is skipped too, and without
+/// encryption, the encryption module.
+fn module_plan(m: &Machine, answers: &Answers, settings: &Settings) -> Result<ModulePlan, Error> {
+    let entries = modules::list(m.host, &settings.system_binary)?;
     for module in &answers.skip {
-        if !profile.contains(&module.as_str()) {
+        if !entries.iter().any(|entry| entry.name == *module) {
             return Err(Error::UnknownModule {
                 module: module.clone(),
             });
         }
     }
-    let mut skip: Vec<&str> = answers.skip.iter().map(String::as_str).collect();
-    skip.extend(
-        answered_off
-            .into_iter()
-            .filter(|module| profile.contains(module)),
-    );
-    if skip.is_empty() {
-        return Ok(None);
+    let security = [
+        (answers.security.secure_boot, SECURE_BOOT_MODULE),
+        (answers.security.encryption, ENCRYPTION_MODULE),
+    ];
+    let skipped = |name: &str| {
+        answers.skip.iter().any(|skip| skip == name)
+            || security.iter().any(|(on, module)| !on && *module == name)
+    };
+    let mut vital: Vec<String> = entries
+        .iter()
+        .filter(|entry| entry.locked)
+        .map(|entry| entry.name.clone())
+        .collect();
+    for (on, module) in security {
+        if on && entries.iter().any(|entry| entry.name == module) {
+            vital.push(module.to_owned());
+            vital.extend(modules::requirements(&entries, module));
+        }
     }
-    Ok(Some(
-        profile
-            .into_iter()
-            .filter(|name| !skip.contains(name))
-            .map(str::to_owned)
-            .collect(),
-    ))
+    let mut plan = ModulePlan::default();
+    for entry in entries.into_iter().filter(|entry| !skipped(&entry.name)) {
+        if vital.contains(&entry.name) {
+            plan.vital.push(entry.name);
+        } else {
+            plan.comfort.push(entry.name);
+        }
+    }
+    Ok(plan)
 }
 
 /// Fails unless `device` is a whole disk with nothing of it mounted, and returns its

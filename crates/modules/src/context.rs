@@ -6,6 +6,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     sync::mpsc,
+    time::Duration,
 };
 
 use inayos_utils::{PackageSpec, PackageSystem, find_program, resolve_package};
@@ -163,6 +164,7 @@ pub struct Context<'a> {
     state: &'a RefCell<StateStore>,
     module: Cell<&'static str>,
     run_mode: RunMode,
+    retry_waits: &'static [Duration],
 }
 
 impl<'a> Context<'a> {
@@ -181,7 +183,21 @@ impl<'a> Context<'a> {
             state,
             module: Cell::new(""),
             run_mode: RunMode::Live,
+            retry_waits: &[],
         }
+    }
+
+    /// The same context with a failed module install tried again after each of `waits`.
+    #[must_use]
+    pub fn with_retry_waits(mut self, waits: &'static [Duration]) -> Self {
+        self.retry_waits = waits;
+        self
+    }
+
+    /// The waits before each new try of a failed module install. A run tries only once
+    /// unless its interface sets them.
+    pub(crate) fn retry_waits(&self) -> &'static [Duration] {
+        self.retry_waits
     }
 
     /// The same context for a run in `mode`.

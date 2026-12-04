@@ -207,6 +207,19 @@ if [ -e "$INAYOS_TEST_ROOT/installed/$name" ]; then printf 'install ok installed
         self.with_mode(io, RunMode::Live, action)
     }
 
+    /// Runs `action` with a context that tries a failed module again after each of `waits`.
+    pub(crate) fn with_retry_waits<T>(
+        &self,
+        io: &dyn Interaction,
+        waits: &'static [std::time::Duration],
+        action: impl FnOnce(&Context) -> T,
+    ) -> T {
+        let state = RefCell::new(StateStore::open(&self.root.join("state")).unwrap());
+        let ctx = Context::new(self.package_system, &self.shell, &self.home, io, &state)
+            .with_retry_waits(waits);
+        action(&ctx)
+    }
+
     pub(crate) fn with_mode<T>(
         &self,
         io: &dyn Interaction,

@@ -20,6 +20,12 @@ pub struct RemoveReport {
 /// The question that made a failed install a skip. An install is skipped only when the
 /// error it returns is `Unanswered`, so a failure after an unanswered question still
 /// counts as a failure.
+/// How one try of a module's install and verify ended.
+enum Try {
+    Done(ModuleResult),
+    Unanswered(String),
+}
+
 fn unanswered(error: &crate::Error) -> Option<String> {
     error
         .downcast_ref::<Unanswered>()
@@ -245,15 +251,34 @@ pub fn install(
             skip(&mut reached, SkipReason::PackageDatabase(error.clone()));
             continue;
         }
-        let result = match step(ctx, name, Step::Install, || module.install(ctx)) {
-            Err(error) => match unanswered(&error) {
-                Some(question) => {
-                    skip(&mut reached, SkipReason::Unanswered(question));
-                    continue;
+        let mut waits = ctx.retry_waits().iter();
+        let tried = loop {
+            let tried = match step(ctx, name, Step::Install, || module.install(ctx)) {
+                Err(error) => match unanswered(&error) {
+                    Some(question) => Try::Unanswered(question),
+                    None => Try::Done(Err(error)),
+                },
+                Ok(()) => Try::Done(step(ctx, name, Step::Verify, || module.verify(ctx))),
+            };
+            // A module repeats safely, so a failure that a network outage or a busy mirror
+            // caused can pass on a later try.
+            match (tried, waits.next()) {
+                (Try::Done(Err(error)), Some(wait)) => {
+                    ctx.interaction().note(&format!(
+                        "{error}; trying {name} again in {} s",
+                        wait.as_secs()
+                    ));
+                    std::thread::sleep(*wait);
                 }
-                None => Err(error),
-            },
-            Ok(()) => step(ctx, name, Step::Verify, || module.verify(ctx)),
+                (tried, _) => break tried,
+            }
+        };
+        let result = match tried {
+            Try::Done(result) => result,
+            Try::Unanswered(question) => {
+                skip(&mut reached, SkipReason::Unanswered(question));
+                continue;
+            }
         };
         match result {
             Ok(()) => reached.insert(name, Reached::Installed),

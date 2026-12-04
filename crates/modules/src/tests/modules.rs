@@ -5196,3 +5196,65 @@ fn herdr_shows_its_own_layout_keeps_herdrs_files_out_of_the_package_and_remove_r
     assert_eq!(read_shared()["sidebar.width"], 268);
     assert!(!sandbox.installed("herdr-app-bin"));
 }
+
+/// A module whose install fails until it has been tried `passes_on` times.
+struct Flaky {
+    tries: std::sync::atomic::AtomicU32,
+    passes_on: u32,
+}
+
+impl Module for Flaky {
+    fn name(&self) -> &'static str {
+        "flaky"
+    }
+    fn needs(&self) -> &'static [Need] {
+        &[]
+    }
+    fn footprint(&self, _ctx: &Context) -> Footprint {
+        Footprint::default()
+    }
+    fn install(&self, _ctx: &Context) -> ModuleResult {
+        let tries = self
+            .tries
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        if tries < self.passes_on {
+            Err("the mirror did not answer".into())
+        } else {
+            Ok(())
+        }
+    }
+    fn verify(&self, _ctx: &Context) -> ModuleResult {
+        Ok(())
+    }
+    fn remove(&self, _ctx: &Context) -> ModuleResult {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_failed_module_is_tried_again_once_per_retry_wait() {
+    const WAITS: [std::time::Duration; 2] = [std::time::Duration::ZERO; 2];
+    for (passes_on, passed) in [(1, true), (3, true), (4, false)] {
+        let sandbox = Sandbox::new("retries");
+        system(&sandbox);
+        let flaky = Flaky {
+            tries: std::sync::atomic::AtomicU32::new(0),
+            passes_on,
+        };
+        let modules: [&dyn Module; 1] = [&flaky];
+        let io = Answers::new(None);
+        let result =
+            sandbox.with_retry_waits(&io, &WAITS, |ctx| runner::install(ctx, &modules, &modules));
+        assert_eq!(
+            result.is_ok(),
+            passed,
+            "passes on try {passes_on}: {result:?}"
+        );
+        assert_eq!(
+            flaky.tries.load(std::sync::atomic::Ordering::Relaxed),
+            passes_on.min(3)
+        );
+        assert_eq!(io.notes.borrow().len() as u32, passes_on.min(3) - 1);
+    }
+}

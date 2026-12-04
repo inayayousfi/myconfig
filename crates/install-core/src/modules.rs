@@ -5,7 +5,10 @@ use std::path::Path;
 use crate::{Error, host::Command, host::Host, install::machine::Machine, sink::Silent};
 
 /// The modules every InayOS system has: the desktop, its boot with its snapshots and boot
-/// guard, its hibernation, its input and accessibility tools, its sound and its remote access. The modules they hard-need are locked too.
+/// guard, its hibernation, its input and accessibility tools, its sound, its remote access,
+/// a terminal and the coding agents that help repair it. The modules they hard-need are
+/// locked too. The installer stops when one of them fails, because the system could not be
+/// trusted to start or be used without it.
 pub const LOCKED_MODULES: &[&str] = &[
     "plasma-version",
     "base",
@@ -24,6 +27,9 @@ pub const LOCKED_MODULES: &[&str] = &[
     "snapshots",
     "hibernation",
     "boot-guard",
+    "ghostty",
+    "agents-packages",
+    "agent-config",
 ];
 
 /// The module that the Secure Boot answer chooses: the install skips it when Secure Boot
@@ -170,10 +176,20 @@ environment-inventory:
             .filter(|entry| entry.locked)
             .map(|entry| entry.name.as_str())
             .collect();
-        // media is not in the locked list, but pipewire needs it.
+        // media and runtimes are not in the locked list, but pipewire and agents-packages need
+        // them.
         assert_eq!(
             locked,
-            ["plasma-version", "base", "media", "kde-plasma", "pipewire"]
+            [
+                "plasma-version",
+                "base",
+                "media",
+                "kde-plasma",
+                "pipewire",
+                "runtimes",
+                "agents-packages",
+                "agent-config"
+            ]
         );
         assert_eq!(entries[6].hard_needs, ["base", "runtimes"]);
         assert!(entries[8].hard_needs.is_empty());

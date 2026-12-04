@@ -23,6 +23,8 @@ pub struct State {
     failure: Option<String>,
     /// The recovery key of an encrypted install, once the install created it.
     recovery: Option<Recovery>,
+    /// Whether some comfort modules failed in a finished install.
+    comfort_failed: bool,
 }
 
 /// The recovery key, its QR code, and where the new system keeps a copy.
@@ -47,6 +49,7 @@ impl State {
 
     /// Keeps what a finished install handed over for the done screen.
     pub fn succeed(&mut self, installed: Installed) {
+        self.comfort_failed = installed.comfort_failed;
         self.keep_recovery(installed);
     }
 
@@ -116,6 +119,16 @@ impl State {
         let mut page =
             column![text("Remove the USB stick, then reboot into InayOS.").size(theme::TEXT + 4)]
                 .spacing(12);
+        if self.comfort_failed {
+            page = page.push(
+                text(
+                    "Some optional modules failed, so they are missing. InayOS works without \
+                     them. After your first login, run inayos install in a terminal to try \
+                     them again. The log below names them.",
+                )
+                .color(theme::DANGER),
+            );
+        }
         if let Some(recovery) = &self.recovery {
             page = page.push(recovery_view(recovery));
         }

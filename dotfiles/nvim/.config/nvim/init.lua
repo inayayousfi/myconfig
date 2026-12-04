@@ -76,6 +76,7 @@ vim.pack.add({
   gh("lewis6991/satellite.nvim", "main"),
   gh("folke/snacks.nvim", "main"),
   gh("folke/which-key.nvim", "main"),
+  gh("Julian/lean.nvim", "main"),
 }, { confirm = false })
 
 -- Keymaps
@@ -511,5 +512,31 @@ vim.api.nvim_create_autocmd("FileType", {
   pattern = vim.tbl_keys(filetypes),
   callback = function(ev)
     attach(ev.buf)
+  end,
+})
+
+-- Lean: lean.nvim starts the Lean server through lake and shows the goal of a
+-- proof in its infoview. Its own keys stay off; in Lean buffers, its commands
+-- sit behind Ml, next to the other mathematics keys.
+vim.api.nvim_create_autocmd("FileType", {
+  group = vim.api.nvim_create_augroup("MathsLean", { clear = true }),
+  pattern = "lean",
+  callback = function(ev)
+    local ok, wk = pcall(require, "which-key")
+    if ok then
+      wk.add({
+        { "M", group = "Maths", buffer = ev.buf },
+        { "Ml", group = "Lean", buffer = ev.buf },
+      })
+    end
+    local function map(lhs, command, desc)
+      vim.keymap.set("n", lhs, "<Cmd>" .. command .. "<CR>", { buffer = ev.buf, desc = desc })
+    end
+    vim.keymap.set("n", "MM", "M", { buffer = ev.buf, desc = "Middle of the window" })
+    map("Mli", "LeanInfoviewToggle", "Lean: show or hide the infoview")
+    map("Mlg", "LeanGotoInfoview", "Lean: go to the infoview")
+    map("Mlr", "LeanRestartFile", "Lean: restart Lean on this file")
+    map("Mls", "LeanInfoviewAcceptSuggestion", "Lean: accept the suggestion")
+    map("Mla", "LeanAbbreviationsReverseLookup", "Lean: abbreviation of the symbol")
   end,
 })

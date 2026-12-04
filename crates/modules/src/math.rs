@@ -1,7 +1,7 @@
 //! Tools for writing and computing mathematics from the terminal: TeX Live, Pandoc to
 //! turn Markdown into LaTeX and PDF, what Neovim needs to show formulas as images,
 //! SymPy with NumPy and matplotlib behind the `math` calculator, `qalc` with gnuplot for
-//! its plots, and Okular as the default PDF viewer.
+//! its plots, Lean for formal proofs, and Okular as the default PDF viewer.
 use crate::{
     Context, Footprint, Module, ModuleResult, Need, Package,
     support::{default_application_settings, set_default_application, verify_packages},
@@ -31,6 +31,8 @@ const PACKAGES: &[Package] = &[
     Package::PythonNumpy,
     Package::PythonMatplotlib,
     Package::Ipython,
+    // Lean, through elan, which fetches the Lean version each project asks for.
+    Package::ElanLean,
     Package::Libqalculate,
     Package::Gnuplot,
     Package::Okular,

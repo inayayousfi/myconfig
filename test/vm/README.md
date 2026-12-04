@@ -136,11 +136,11 @@ The scenarios are:
 
 - `reinstall-keep-home` installs as `blank-disk` does, writes a marker file into the home folder of the installed system, boots the image again and reinstalls keeping home on `/dev/vda1` to `/dev/vda3`. It checks that the marker survived with its owner and that the home folder kept its uid and gid, then runs the desktop checks.
 
-- `shrink-ext4` builds a disk like the laptop's on the live system with `scenario/laptop-disk.sh`: a 2 GiB EFI partition mounted at `/boot` that holds the kernel and the Intel microcode, and one ext4 partition with an Arch base system and test files in `/home/tester`, whose checksums it saves. That `tester` has uid and gid 1234, which a new system never picks by itself. It installs with the shrink choice and a 30 GiB system. It checks:
+- `shrink-ext4` builds a disk like the laptop's on the live system with `scenario/laptop-disk.sh`. The laptop is a Lenovo with an AMD processor that runs CachyOS. The disk has a 2 GiB EFI partition mounted at `/boot` and one ext4 partition with an Arch base system, a hibernation swap file at its top and test files in `/home/tester`, whose checksums it saves. The EFI partition holds the kernel and initramfs under their CachyOS names, the AMD microcode, rEFInd with the configuration that myconfig left and its firmware entry, `refind_linux.conf` with its backups, and a stand-in for Lenovo's BIOS self-healing image, `EFI/Lenovo/BIOS/SelfHealing.fd`, whose checksum it saves. That `tester` has uid and gid 1234, which a new system never picks by itself. It installs with the shrink choice and a 30 GiB system. It checks:
   - the files, and that they and the new `tester` still have uid and gid 1234;
   - that the top level of the home partition holds only `lost+found`, the hibernation `swapfile` and `tester`;
   - that the partitions on the disk are the EFI partition, then the ext4 home, then the Btrfs system;
-  - that the EFI partition keeps its filesystem UUID, so it was not formatted, and that the old kernel, initramfs and microcode files are gone from it.
+  - that the EFI partition keeps its filesystem UUID, so it was not formatted, that the old kernel, initramfs and microcode files are gone from it, and that the self-healing image is unchanged.
 
   Then it runs the desktop checks.
 

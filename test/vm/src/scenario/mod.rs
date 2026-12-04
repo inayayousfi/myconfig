@@ -79,6 +79,7 @@ const LIVE_ANSWERS: &str = "/root/inayos-answers.toml";
 const LIVE_LOG: &str = "/var/log/inayos-installer.log";
 const LIVE_CHECKSUMS: &str = "/root/home-checksums.txt";
 const LIVE_EFI_UUID: &str = "/root/efi-uuid.txt";
+const LIVE_EFI_CHECKSUMS: &str = "/root/efi-checksums.txt";
 /// The uid and gid of the user on the disk like the laptop's. A new system never picks them by
 /// itself, so the shrink checks see whether the installer gave the new user the kept owner.
 const OLD_USER_ID: u32 = 1234;
@@ -760,12 +761,14 @@ impl Scenario {
                 live.copy_to(&script, "/root/laptop-disk.sh")?;
                 live.run_logged(
                     &format!(
-                        "bash /root/laptop-disk.sh {DEVICE} {GUEST_USER} {OLD_USER_ID} {LIVE_CHECKSUMS} {LIVE_EFI_UUID}"
+                        "bash /root/laptop-disk.sh {DEVICE} {GUEST_USER} {OLD_USER_ID} {LIVE_CHECKSUMS} {LIVE_EFI_UUID} {LIVE_EFI_CHECKSUMS}"
                     ),
                     &self.log("laptop-disk"),
                 )?;
                 let checksums = self.layer.dir().join("home-checksums.txt");
                 live.copy_from(LIVE_CHECKSUMS, &checksums)?;
+                let efi_checksums = self.layer.dir().join("efi-checksums.txt");
+                live.copy_from(LIVE_EFI_CHECKSUMS, &efi_checksums)?;
                 let efi_uuid = live.run(&format!("cat {LIVE_EFI_UUID}"))?.trim().to_owned();
                 self.install(
                     &live,
@@ -779,7 +782,7 @@ impl Scenario {
                 )?;
                 self.power_off(&live, "systemctl poweroff")?;
                 let user = self.boot_installed()?;
-                self.check_shrunk_disk(&user, &checksums, &efi_uuid)?;
+                self.check_shrunk_disk(&user, &checksums, &efi_checksums, &efi_uuid)?;
                 self.check_desktop(&user)
             }
         }
@@ -1087,11 +1090,12 @@ impl Scenario {
     /// and gid the new user has; the partitions are the EFI partition, then the old ext4
     /// partition as home, then the Btrfs system; the top level of the home partition holds only
     /// `lost+found` and the home folder; and the EFI partition is the old one, not formatted,
-    /// without the old system's boot files.
+    /// without the old system's boot files, and with the files it must keep unchanged.
     fn check_shrunk_disk(
         &mut self,
         user: &Guest,
         checksums: &Path,
+        efi_checksums: &Path,
         efi_uuid: &str,
     ) -> Result<(), StepError> {
         println!("vm: checking the home files that the old partition held");
@@ -1154,8 +1158,16 @@ impl Scenario {
                 "the old system's boot files are still on the EFI partition: {old_boot_files}"
             )));
         }
+        // The firmware reads Lenovo's BIOS self-healing image back from the EFI partition.
+        user.copy_to(efi_checksums, "/tmp/efi-checksums.txt")?;
+        user.run(&format!(
+            "printf '%s\\n' '{GUEST_PASSWORD}' | sudo -S -p '' sh -c 'cd /efi && sha256sum --quiet --check /tmp/efi-checksums.txt'"
+        ))
+        .map_err(|error| {
+            StepError::Check(format!("the files the EFI partition must keep changed: {error}"))
+        })?;
         println!(
-            "vm: the home files survived with their owner, the old system is gone, and the partitions are in order"
+            "vm: the home files and the BIOS self-healing image survived, the old system is gone, and the partitions are in order"
         );
         Ok(())
     }

@@ -155,8 +155,8 @@ pub enum Package {
     Flatpak,
     Fuse2,
     PythonVenv,
-    // No module installs Vscodium, Bsdtar, Qrencode or T3codeDesktop. Earlier installs
-    // recorded them, and remove reads those records.
+    // No module installs Vscodium, Bsdtar, Qrencode, T3codeDesktop, Lyx, QalculateQt or
+    // TreeSitterLatex. Earlier installs recorded them, and remove reads those records.
     Vscodium,
     Bsdtar,
     DockerRootlessExtras,
@@ -268,6 +268,14 @@ pub enum Package {
     Gnuplot,
     Okular,
     NodejsLts,
+    Libqalculate,
+    Pandoc,
+    PythonSympy,
+    PythonNumpy,
+    PythonMatplotlib,
+    Ipython,
+    TreeSitterLatex,
+    TreeSitterCli,
 }
 
 /// A vendor APT repository, for packages that Ubuntu does not carry or carries only in
@@ -821,6 +829,25 @@ pub const PACKAGE_NAMES: &[((Package, Platform), &str)] = &[
     ((Package::QalculateQt, Platform::Pacman), "qalculate-qt"),
     ((Package::Gnuplot, Platform::Pacman), "gnuplot"),
     ((Package::Okular, Platform::Pacman), "okular"),
+    ((Package::Libqalculate, Platform::Pacman), "libqalculate"),
+    // pandoc-bin is the release binary; Arch's pandoc-cli comes as some 190 Haskell
+    // packages.
+    ((Package::Pandoc, Platform::Aur), "pandoc-bin"),
+    ((Package::PythonSympy, Platform::Pacman), "python-sympy"),
+    ((Package::PythonNumpy, Platform::Pacman), "python-numpy"),
+    (
+        (Package::PythonMatplotlib, Platform::Pacman),
+        "python-matplotlib",
+    ),
+    ((Package::Ipython, Platform::Pacman), "ipython"),
+    (
+        (Package::TreeSitterLatex, Platform::Aur),
+        "tree-sitter-latex",
+    ),
+    (
+        (Package::TreeSitterCli, Platform::Pacman),
+        "tree-sitter-cli",
+    ),
     ((Package::Sudo, Platform::Apt), "sudo"),
     ((Package::Wget, Platform::Apt), "wget"),
     ((Package::Tar, Platform::Apt), "tar"),

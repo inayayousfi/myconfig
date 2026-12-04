@@ -20,6 +20,10 @@ const defaultLaunchers = [
     overviewLauncher,
     "applications:google-chrome.desktop",
     herdrLauncher,
+];
+// Every dock drops the pins of these applications, which the profile no longer
+// installs, so that no blank icon stays behind.
+const retiredLaunchers = [
     "applications:lyx.desktop",
     "applications:io.github.Qalculate.qalculate-qt.desktop",
 ];
@@ -213,7 +217,7 @@ if (missingWidgetTypes.length > 0) {
             } else {
                 tasks = tasksOf(dock);
             }
-            const launchers = launchersIn(tasks);
+            const launchers = launchersIn(tasks).filter(launcher => !retiredLaunchers.includes(launcher));
             configureTasks(tasks, ensureOverview ? withOverview(launchers) : launchers);
             configureDock(dock, screen);
         }

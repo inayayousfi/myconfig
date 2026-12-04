@@ -16,6 +16,8 @@ In Markdown and LaTeX buffers, the Mathematics section of `init.lua` adds formul
 
 Snacks draws formulas as images in terminals that speak the Kitty graphics protocol. It needs ImageMagick and the `latex` tree-sitter parser. No package carries a working build of that parser, so the first Markdown or LaTeX buffer has nvim-treesitter build it when the `tree-sitter` command is installed. On CachyOS the math module installs both programs. A terminal that reports no size in pixels, such as Herdr, gets a guessed cell size and receives the image data instead of a file path.
 
+In Lean files, lean.nvim runs the Lean server of the project through lake and shows the goal of a proof in its infoview. Its own keys stay off, and its commands sit behind `Ml`.
+
 ## Saving and formatting
 
 Files save after one second without typing. conform.nvim is installed, but no key or event calls it, so files are formatted only through `:lua require("conform").format()`.

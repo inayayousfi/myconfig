@@ -276,6 +276,7 @@ pub enum Package {
     Ipython,
     TreeSitterLatex,
     TreeSitterCli,
+    ElanLean,
 }
 
 /// A vendor APT repository, for packages that Ubuntu does not carry or carries only in
@@ -848,6 +849,9 @@ pub const PACKAGE_NAMES: &[((Package, Platform), &str)] = &[
         (Package::TreeSitterCli, Platform::Pacman),
         "tree-sitter-cli",
     ),
+    // The release binary of elan, Lean's version manager, which also answers as lean and
+    // lake. The AUR's elan-bin is an unrelated video annotation tool.
+    ((Package::ElanLean, Platform::Aur), "elan-lean-bin"),
     ((Package::Sudo, Platform::Apt), "sudo"),
     ((Package::Wget, Platform::Apt), "wget"),
     ((Package::Tar, Platform::Apt), "tar"),

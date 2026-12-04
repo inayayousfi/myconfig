@@ -675,11 +675,19 @@ impl Scenario {
             }
             Name::Hibernate | Name::HibernateEncrypted => {
                 let user = self.boot_installed()?;
-                if name == Name::HibernateEncrypted {
+                let user = if name == Name::HibernateEncrypted {
                     self.check_unlocked_without_prompt("first-boot")?;
                     // The guard's first boot binds the volumes to PCR 7 before the machine sleeps.
                     self.check_guard_boot_ran(&user)?;
-                }
+                    // With the TPM, the firmware gave the first boot after the install another
+                    // memory map than later boots, and a resume refuses an image made under
+                    // another memory map, so the machine hibernates from its second boot.
+                    self.save_memory_map(&user, "first-boot")?;
+                    self.power_off(&user, &sudo("systemctl poweroff"))?;
+                    self.boot_installed()?
+                } else {
+                    user
+                };
                 self.wait_for_swap_file(&user)?;
                 let marker = self.start_marker(&user)?;
                 self.hibernate(&user)?;

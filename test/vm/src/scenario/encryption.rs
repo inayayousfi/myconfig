@@ -344,8 +344,20 @@ impl Scenario {
         })
     }
 
+    /// Saves the memory map that the kernel received from the firmware in this boot to
+    /// `memory-map-<name>.txt` in the layer. A resume refuses an image whose memory map differs,
+    /// so the maps of the two boots show what moved.
+    pub(super) fn save_memory_map(&mut self, user: &Guest, name: &str) -> Result<(), StepError> {
+        let map = user.run(&sudo(
+            "dmesg | grep -E 'BIOS-e820|reserve setup_data|efi: (mem|Remove)' || true",
+        ))?;
+        self.write(&format!("memory-map-{name}.txt"), &map)?;
+        Ok(())
+    }
+
     /// Hibernates the machine and waits until QEMU stops.
     pub(super) fn hibernate(&mut self, user: &Guest) -> Result<(), StepError> {
+        self.save_memory_map(user, "hibernated")?;
         println!("vm: hibernating");
         self.power_off_within(user, &sudo("systemctl hibernate"), HIBERNATE_TIMEOUT)
     }
@@ -357,8 +369,9 @@ impl Scenario {
         let boot_id = user.run("cat /proc/sys/kernel/random/boot_id")?;
         let pid = user.run(&format!("pgrep -fx 'sleep {}' || true", marker.argument))?;
         if boot_id.trim() != marker.boot_id || pid.trim() != marker.pid {
+            self.save_memory_map(user, "fresh-boot")?;
             return Err(StepError::Check(format!(
-                "the system started fresh instead of resuming: boot id {} and marker pid {:?}, before hibernating {} and {}",
+                "the system started fresh instead of resuming: boot id {} and marker pid {:?}, before hibernating {} and {}; the memory maps of both boots are in the layer",
                 boot_id.trim(),
                 pid.trim(),
                 marker.boot_id,

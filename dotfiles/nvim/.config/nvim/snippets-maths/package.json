@@ -1,0 +1,14 @@
+{
+ "name": "maths",
+ "contributes": {
+  "snippets": [
+   {
+    "language": [
+     "markdown",
+     "tex"
+    ],
+    "path": "./maths.json"
+   }
+  ]
+ }
+}

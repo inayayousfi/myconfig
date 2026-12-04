@@ -89,6 +89,11 @@ if has hyfetch; then
     alias hf='hyfetch'
 fi
 
+# The SymPy calculator, from the math module.
+if has isympy; then
+    alias math='isympy'
+fi
+
 if has opencode; then
     alias oc='opencode --auto'
 fi

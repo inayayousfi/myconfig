@@ -74,6 +74,8 @@ vim.pack.add({
   gh("stevearc/conform.nvim", "master"),
   gh("lewis6991/gitsigns.nvim", "main"),
   gh("lewis6991/satellite.nvim", "main"),
+  gh("folke/snacks.nvim", "main"),
+  gh("folke/which-key.nvim", "main"),
 }, { confirm = false })
 
 -- Keymaps
@@ -157,6 +159,20 @@ require("blink.cmp").setup({
   },
   sources = {
     default = { "lsp", "path", "snippets", "buffer" },
+    per_filetype = {
+      markdown = { inherit_defaults = true, "maths" },
+      tex = { inherit_defaults = true, "maths" },
+    },
+    providers = {
+      maths = require("maths").blink_provider(),
+      -- Inside a formula, words already in the file would repeat the
+      -- formula shortcuts, so they are left out there.
+      buffer = {
+        should_show_items = function()
+          return not require("maths").in_formula_buffer()
+        end,
+      },
+    },
   },
   fuzzy = {
     implementation = "prefer_rust_with_warning",
@@ -171,7 +187,7 @@ require("conform").setup({})
 require("mason").setup({})
 
 require("mason-lspconfig").setup({
-  ensure_installed = { "lua_ls", "stylua" },
+  ensure_installed = { "lua_ls", "stylua", "texlab" },
   automatic_enable = false,
 })
 
@@ -204,3 +220,28 @@ for _, server_name in ipairs(require("mason-lspconfig").get_installed_servers())
 end
 
 require("satellite").setup({ winblend = 0 })
+
+require("snacks").setup({
+  bigfile = { enabled = true },
+  quickfile = { enabled = true },
+  indent = { enabled = true },
+  words = { enabled = true },
+  notifier = { enabled = true },
+  image = { enabled = true },
+})
+
+-- Lists the keys that can follow a prefix, at the bottom right, only after a
+-- pause long enough to show the next key is not known.
+require("which-key").setup({
+  preset = "helix",
+  delay = 2500,
+  -- which-key leaves single capital letters alone, so the Maths prefix is
+  -- named here. It only triggers where M has mappings, in Markdown and LaTeX.
+  triggers = {
+    { "<auto>", mode = "nixsotc" },
+    { "M", mode = "n" },
+  },
+})
+
+-- Writing mathematics: only in Markdown and LaTeX buffers, behind M.
+require("maths").setup()

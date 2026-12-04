@@ -133,6 +133,14 @@ vim.diagnostic.config({ virtual_text = false })
 require("flash").setup({})
 
 require("nvim-tree").setup({
+  -- netrw is disabled above, so there is nothing to take over.
+  hijack_netrw = false,
+  on_attach = function(bufnr)
+    local api = require("nvim-tree.api")
+    api.config.mappings.default_on_attach(bufnr)
+    -- One click opens a file or folds a folder, instead of a double click.
+    vim.keymap.set("n", "<LeftRelease>", api.node.open.edit, { buffer = bufnr, desc = "nvim-tree: Open" })
+  end,
   view = {
     side = "right",
     width = "20%",

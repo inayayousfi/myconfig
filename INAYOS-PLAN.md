@@ -321,7 +321,7 @@ These are unknowns that sources and local tests could not settle. Each needs a V
 6. Encryption, hibernation, and their scenarios.
 7. The Windows guest, dual boot, and the Windows scenarios.
 8. The InayOS pacman repository, the keyring, the signing key, and the maintenance chores.
-9. Moving the laptop, later: with a backup of what cannot be lost, the "shrink an existing ext4 partition and keep it as home" choice.
+9. Moving the laptop, only after `inayos` merges into `main`: until then nothing runs on the current system, not even a live boot of the stick. Then, with a backup of what cannot be lost, the "shrink an existing ext4 partition and keep it as home" choice.
 
 ## Outside this plan
 

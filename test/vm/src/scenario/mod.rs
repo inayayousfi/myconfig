@@ -585,7 +585,17 @@ impl Scenario {
     fn steps(&mut self, name: Name) -> Result<(), StepError> {
         match name {
             Name::BlankDisk => {
-                self.install_on_blank_disk()?;
+                let live = self.boot_live()?;
+                self.check_live_agents(&live)?;
+                self.install(
+                    &live,
+                    &DiskChoice::WipeDisk {
+                        device: DEVICE,
+                        system_size_gib: SYSTEM_SIZE_GIB,
+                    },
+                    "wipe-disk",
+                )?;
+                self.power_off(&live, "systemctl poweroff")?;
                 self.copy_installed_disk()?;
                 let user = self.boot_installed()?;
                 self.check_desktop(&user)
@@ -794,6 +804,30 @@ impl Scenario {
                 self.check_desktop(&user)
             }
         }
+    }
+
+    /// Checks that the live user can start Claude Code and pi with the `ai` configuration: the
+    /// instructions, the skills Claude Code reads through its links, the settings and the
+    /// tools the agents call. Logging in needs an account, so the check stops before it.
+    fn check_live_agents(&mut self, live: &Guest) -> Result<(), StepError> {
+        println!("vm: checking the agents of the live user");
+        let script = "set -e\n\
+            as_live() { runuser -u live -- env HOME=/home/live PATH=/home/live/.local/bin:/usr/local/bin:/usr/bin \"$@\"; }\n\
+            as_live claude --version\n\
+            as_live pi --version\n\
+            as_live git --version\n\
+            as_live rg --version | head -n 1\n\
+            test -f /home/live/.claude/skills/explore/SKILL.md\n\
+            test -f /home/live/.pi/agent/AGENTS.md\n\
+            test -f /home/live/.claude/CLAUDE.md\n\
+            jq -e .hooks /home/live/.claude/settings.json >/dev/null\n\
+            foreign=$(find /home/live ! -user live)\n\
+            test -z \"$foreign\" || { echo \"not owned by live: $foreign\"; exit 1; }\n";
+        let output = live
+            .run(&format!("bash -c '{}'", script.replace('\'', "'\\''")))
+            .map_err(|error| StepError::Check(format!("the live agents do not start: {error}")))?;
+        println!("vm: the live agents start:\n{}", output.trim_end());
+        Ok(())
     }
 
     /// Boots the stick and installs on the blank target disk with the default layout.

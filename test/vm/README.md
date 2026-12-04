@@ -96,7 +96,7 @@ A passed cycle deletes its layer. A failed cycle saves the guest screen, shuts t
 
 On the host, `test/vm/src/packages.rs` then builds the local InayOS repository: `makepkg` packages `packaging/inayos` with the three musl binaries, through `INAYOS_BINARY_DIR`, and `packaging/inayos-keyring`, and `repo-add` indexes both, unsigned, in `packages/repo` of the layer. While the committed keyring is the placeholder, a throwaway key made with `gpg` in the layer takes its place, through `INAYOS_KEYRING_DIR`, so the installed system trusts that key. The packages build with `CARCH=x86_64` and makepkg's folders in the layer, so the host's `makepkg.conf` and the working tree stay out of it. `docs/repository.md` describes the packages.
 
-The xtask copies the installer, the InayOS desktop installer and the repository into the guest with the profile overlay in `test/usb/profile/` and the script `usb/build-iso.sh`, which runs as root:
+The xtask copies the installer, the InayOS desktop installer and the repository into the guest with the profile overlay in `test/usb/profile/`, the `ai` package from `dotfiles/ai/` and the script `usb/build-iso.sh`, which runs as root:
 
 1. It upgrades the guest and installs `archiso`.
 
@@ -106,7 +106,9 @@ The xtask copies the installer, the InayOS desktop installer and the repository 
 
 4. It extracts the latest Axidev OSK release into `airootfs/opt/`, which gives `/opt/axidev-osk/bin/axidev-osk`.
 
-5. It runs `mkarchiso`.
+5. It gives the live user the coding agents. Anthropic's installer runs in a throwaway home folder, and the script copies the Claude Code binary into `airootfs/home/live/.local/share/claude/versions/` and links `~/.local/bin/claude` to it with a relative link. `npm` installs pi into `airootfs/usr/local`. The script copies `.agents` and `.claude` from the `ai` package into the live home folder and makes the links the `agent-config` module makes: one link per skill in `~/.claude/skills`, and `~/.pi/agent/AGENTS.md`. Because mkarchiso gives every file mode 644 unless `profiledef.sh` names it, the script adds a `file_permissions` line with mode 755 to `profiledef.sh` for each executable file of the agents and their configuration. Nothing on the image logs in: each agent asks the user to log in when it starts.
+
+6. It runs `mkarchiso`.
 
 After the script, the xtask checks that the installer runs with the guest's C library: the newest `GLIBC_` symbol version that `readelf --version-info` lists for it must not be newer than the version that `ldd --version` prints in the guest. The script upgraded the guest from the same mirrors as the image's packages, so the guest has the image's glibc. A host with a newer glibc than Arch builds an installer that the check refuses.
 
@@ -132,7 +134,7 @@ The desktop checks are:
 
 The scenarios are:
 
-- `blank-disk` wipes the target disk with the default layout, with a 40 GiB system, and runs the desktop checks. Right after the install powers the live system off, it copies the target disk and its UEFI variables to `scenario/installed.new`. When the scenario passes, that copy replaces `scenario/installed`; when it fails, the copy is deleted.
+- `blank-disk` first checks, on the live system, that the live user can start `claude` and `pi`, that `git` and `rg` run, that the skills, `~/.claude/CLAUDE.md` and `~/.pi/agent/AGENTS.md` are in place, that the Claude Code settings parse, and that the live user owns every file in its home folder. It then wipes the target disk with the default layout, with a 40 GiB system, and runs the desktop checks. Right after the install powers the live system off, it copies the target disk and its UEFI variables to `scenario/installed.new`. When the scenario passes, that copy replaces `scenario/installed`; when it fails, the copy is deleted.
 
 - `reinstall-keep-home` installs as `blank-disk` does, writes a marker file into the home folder of the installed system, boots the image again and reinstalls keeping home on `/dev/vda1` to `/dev/vda3`. It checks that the marker survived with its owner and that the home folder kept its uid and gid, then runs the desktop checks.
 

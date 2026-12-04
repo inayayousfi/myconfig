@@ -24,6 +24,8 @@ use crate::start::{self, Disk, Options, ReadyError, StartError};
 
 /// The overlay on releng, relative to the repository root.
 const OVERLAY: &str = "test/usb/profile";
+/// The agent configuration that the live user gets, relative to the repository root.
+const AGENT_CONFIG: &str = "dotfiles/ai";
 /// The latest release of the on-screen keyboard that the live system runs.
 const OSK_URL: &str = "https://github.com/axide-dev/axidev-osk/releases/latest/download/axidev-osk-linux-x86_64.tar.gz";
 const SCRIPT: &str = include_str!("../usb/build-iso.sh");
@@ -102,6 +104,7 @@ pub fn build(watch: bool, repository: &Path) -> Result<(), UsbError> {
             &started.binaries,
             &built.folder,
             &overlay,
+            &repository.join(AGENT_CONFIG),
             &folder,
         )?;
         // The build upgraded the guest from the same mirrors as the image's packages, so
@@ -138,18 +141,22 @@ pub fn build(watch: bool, repository: &Path) -> Result<(), UsbError> {
     }
 }
 
-/// Copies the overlay, the local InayOS repository and the build script into the guest and
-/// runs the script as root.
+/// Copies the overlay, the local InayOS repository, the agent configuration and the build
+/// script into the guest and runs the script as root.
 fn build_in_guest(
     guest: &Guest,
     binaries: &[Binary],
     repository: &Path,
     overlay: &Path,
+    agent_config: &Path,
     folder: &Path,
 ) -> Result<(), StepError> {
-    println!("vm: copying the profile overlay and the InayOS repository into the guest");
+    println!(
+        "vm: copying the profile overlay, the InayOS repository and the agent configuration into the guest"
+    );
     guest.copy_dir_to(overlay, "usb-profile")?;
     guest.copy_dir_to(repository, "inayos-repo")?;
+    guest.copy_dir_to(agent_config, "agent-config")?;
     let script = folder.join("build-iso.sh");
     fs::write(&script, SCRIPT).map_err(|error| StepError::Io(script.clone(), error))?;
     guest.copy_to(&script, "build-iso.sh")?;
@@ -165,7 +172,7 @@ fn build_in_guest(
     };
     let command = format!(
         "printf '%s\\n' '{GUEST_PASSWORD}' | sudo -S -p '' bash {home}/build-iso.sh \
-         {home}/usb-profile {} {} {home}/inayos-repo '{OSK_URL}' {GUEST_ISO}",
+         {home}/usb-profile {} {} {home}/inayos-repo '{OSK_URL}' {GUEST_ISO} {home}/agent-config",
         binary("inayos-installer"),
         binary("inayos-arch-desktop"),
     );

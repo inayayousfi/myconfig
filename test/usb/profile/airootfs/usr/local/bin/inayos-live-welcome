@@ -15,6 +15,7 @@ repair)
     '  Roll back to a snapshot, kernel included: sudo inayos-installer rollback' \
     '  Arch wiki: Super+B, or epiphany https://wiki.archlinux.org' \
     '  Network: nmtui for Wi-Fi' \
+    '  Coding agents: claude or Super+C, pi or Super+P; each asks you to log in when it starts' \
     '  Installer screens closed: Super+I starts them again on workspace 1' \
     '  Install without the screens: sudo inayos-installer install --answers FILE' ''
   ;;

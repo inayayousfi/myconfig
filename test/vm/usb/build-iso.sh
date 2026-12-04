@@ -1,8 +1,10 @@
 #!/bin/bash
 # Builds the InayOS USB stick image inside the Arch build guest. It runs as root.
 #
-#   build-iso.sh <overlay> <installer> <system-binary> <repository> <osk-url> <iso>
+#   build-iso.sh <overlay> <installer> <system-binary> <repository> <osk-url> <iso> <agent-config>
 #
+# <agent-config> is the repository's ai package, which gives the live user the same agent
+# instructions, skills and Claude Code settings as an installed system.
 # <repository> is the local InayOS pacman repository that the xtask built on the host, from
 # which the installer installs the inayos and inayos-keyring packages into the new system.
 # <system-binary> is the inayos binary those packages hold, with which the installer lists
@@ -18,6 +20,7 @@ system_binary=$3
 repository=$4
 osk_url=$5
 iso=$6
+agent_config=$7
 
 # mkarchiso needs several GB of work space, more than the /tmp memory file system holds.
 build=/var/tmp/inayos-usb
@@ -56,6 +59,62 @@ if [[ ! -x $profile/airootfs/opt/axidev-osk/bin/axidev-osk ]]; then
     echo "error: the Axidev OSK release has no axidev-osk/bin/axidev-osk" >&2
     exit 1
 fi
+
+# The live user's files go into airootfs/home/live, which mkarchiso gives to the live user.
+live_home=$profile/airootfs/home/live
+
+echo "==> Adding Claude Code with Anthropic's installer"
+# The installer keeps the binary in ~/.local/share/claude and links ~/.local/bin/claude to it,
+# as on an installed system. It runs in a throwaway home, and the link is made again relative
+# so that it holds in the live system.
+claude_home=$build/claude-home
+mkdir -p "$claude_home"
+curl --fail --location --show-error --silent --proto '=https' --output "$build/claude-install.sh" https://claude.ai/install.sh
+# The script runs as root, which the installer refuses unless told that root is meant.
+HOME=$claude_home CLAUDE_INSTALL_ALLOW_SUDO=1 bash "$build/claude-install.sh"
+claude_binary=$(readlink -f "$claude_home/.local/bin/claude")
+claude_version=$(basename "$claude_binary")
+mkdir -p "$live_home/.local/share/claude/versions" "$live_home/.local/bin"
+install -m 755 "$claude_binary" "$live_home/.local/share/claude/versions/$claude_version"
+ln -s "../share/claude/versions/$claude_version" "$live_home/.local/bin/claude"
+"$live_home/.local/bin/claude" --version
+
+echo "==> Adding pi with npm"
+pacman -S --noconfirm --needed nodejs npm
+npm install --global --prefix "$profile/airootfs/usr/local" @mariozechner/pi-coding-agent
+if [[ ! -x $profile/airootfs/usr/local/bin/pi ]]; then
+    echo "error: the pi package installed no bin/pi" >&2
+    exit 1
+fi
+
+echo "==> Adding the agent configuration from $agent_config"
+# The same links as the agent-config module makes: Claude Code reads each skill through
+# ~/.claude/skills, and pi reads the shared instructions through ~/.pi/agent/AGENTS.md.
+cp -rT "$agent_config/.agents" "$live_home/.agents"
+cp -rT "$agent_config/.claude" "$live_home/.claude"
+mkdir -p "$live_home/.claude/skills" "$live_home/.pi/agent"
+for skill in "$live_home"/.agents/skills/*/; do
+    name=$(basename "$skill")
+    ln -s "../../.agents/skills/$name" "$live_home/.claude/skills/$name"
+done
+ln -s ../../.agents/AGENTS.md "$live_home/.pi/agent/AGENTS.md"
+
+echo "==> Keeping the agents' programs executable"
+# mkarchiso gives every airootfs file mode 644 unless profiledef.sh names it, so each
+# executable file of the agents gets its line there.
+(
+    cd "$profile/airootfs"
+    find home/live/.local/share/claude home/live/.agents home/live/.claude usr/local/lib/node_modules \
+        -type f -perm -u+x -print0 |
+        while IFS= read -r -d '' file; do
+            case $file in
+            home/live/*) owner=1000:1000 ;;
+            *) owner=0:0 ;;
+            esac
+            printf 'file_permissions+=([%q]="%s:755")\n' "/$file" "$owner"
+        done
+) >>"$profile/profiledef.sh"
+grep -c '^file_permissions+=(\[/home/live/.local/share/claude' "$profile/profiledef.sh"
 
 echo "==> Running mkarchiso"
 mkarchiso -v -w "$build/work" -o "$build/out" "$profile"

@@ -25,6 +25,9 @@ bindsym $mod+2 workspace $repair
 bindsym $mod+i exec pgrep -x -f /usr/local/bin/inayos-installer >/dev/null || swaymsg 'workspace $installer; exec $start_installer'
 bindsym $mod+Return exec $term
 bindsym $mod+b exec epiphany https://wiki.archlinux.org
+# The coding agents open in a terminal in the home folder and ask to log in on first start.
+bindsym $mod+c exec $term --working-directory=/home/live -e claude
+bindsym $mod+p exec $term --working-directory=/home/live -e pi
 bindsym $mod+Shift+q kill
 bindsym $mod+f fullscreen toggle
 

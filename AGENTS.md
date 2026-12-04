@@ -8,6 +8,10 @@ This repository builds configuration environments for the InayOS desktop on Arch
 
 The project is moving away from shell scripts. Write new installer logic, tooling and tests in Rust. `install.sh` and `install.ps1` stay scripts because `curl | bash` and `irm | iex` run them before any binary exists.
 
+## Branches
+
+`main` holds the CachyOS profile and `inayos` holds the InayOS Arch profile. They share most of their code. A commit on `main` that changes something `inayos` also has, such as a shared module, a config package or a document, goes to `inayos` too: cherry-pick it, and where it conflicts, adapt the change to how `inayos` does that part. Push the two branches only once both pass the verification commands below. (Remove this section when `inayos` merges into `main`, because it will no longer apply.)
+
 ## Source and deployed state
 
 The repository source is `/home/iy/Projets/myconfig` in this workspace. On Linux, each installer module stages its own config package into `~/dotfiles/<package>` and uses GNU Stow to link its contents into `$HOME`.

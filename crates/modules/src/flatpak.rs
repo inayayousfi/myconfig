@@ -5,10 +5,14 @@ use crate::{
 
 pub struct Flatpak;
 
+/// The Flathub description that Arch's flatpak package ships. Adding the remote from it needs no
+/// network, so an outage of dl.flathub.org does not fail the install.
+const FLATHUB_FILE: &str = "/usr/share/flatpak/remotes.d/flathub.flatpakrepo";
+
 fn flathub() -> Setting {
     Setting::FlatpakRemote {
         name: "flathub".to_owned(),
-        from: "https://dl.flathub.org/repo/flathub.flatpakrepo".to_owned(),
+        from: FLATHUB_FILE.to_owned(),
     }
 }
 

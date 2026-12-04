@@ -1778,7 +1778,7 @@ esac"#,
     assert!(sandbox.root.join("flatpak/flathub").exists());
     assert_eq!(
         sandbox.calls(
-            "sudo flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo"
+            "sudo flatpak remote-add --system --if-not-exists flathub /usr/share/flatpak/remotes.d/flathub.flatpakrepo"
         ),
         1
     );

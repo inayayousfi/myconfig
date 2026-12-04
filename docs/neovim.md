@@ -12,7 +12,7 @@ The config copies and pastes through the system clipboard (`clipboard=unnamedplu
 
 ## Mathematics
 
-In Markdown and LaTeX buffers, `lua/maths.lua` adds formula shortcuts to the completion menu, offered only inside a formula, and keys behind `M`, which which-key lists after a pause. Code buffers keep `M` and the rest of the config unchanged. Each save builds the PDF with Pandoc or latexmk when they are installed.
+In Markdown and LaTeX buffers, the Mathematics section of `init.lua` adds formula shortcuts to the completion menu, offered only inside a formula, and keys behind `M`, which which-key lists after a pause. Code buffers keep `M` and the rest of the config unchanged. Each save builds the PDF with Pandoc or latexmk when they are installed.
 
 Snacks draws formulas as images in terminals that speak the Kitty graphics protocol. It needs ImageMagick and the `latex` tree-sitter parser. No package carries a working build of that parser, so the first Markdown or LaTeX buffer has nvim-treesitter build it when the `tree-sitter` command is installed. On CachyOS the math module installs both programs. A terminal that reports no size in pixels, such as Herdr, gets a guessed cell size and receives the image data instead of a file path.
 

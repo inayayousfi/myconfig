@@ -1,17 +1,12 @@
 {
- "Formule dans le texte": {
-  "prefix": "mk",
-  "body": "\\$$1\\$$0",
-  "description": "Formule dans le texte"
- },
- "Formule centrée": {
-  "prefix": "dm",
-  "body": [
-   "\\$\\$",
-   "$1",
-   "\\$\\$",
-   "$0"
-  ],
-  "description": "Formule centrée sur sa ligne"
- }
+  "Formule dans le texte": {
+    "prefix": "mk",
+    "body": "\\$$1\\$$0",
+    "description": "Formule dans le texte"
+  },
+  "Formule centrée": {
+    "prefix": "dm",
+    "body": ["\\$\\$", "$1", "\\$\\$", "$0"],
+    "description": "Formule centrée sur sa ligne"
+  }
 }

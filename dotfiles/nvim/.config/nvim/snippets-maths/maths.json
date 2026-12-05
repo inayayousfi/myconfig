@@ -1,432 +1,432 @@
 {
- "Fraction": {
-  "prefix": "frac",
-  "body": "\\frac{$1}{$2}$0",
-  "description": "Fraction"
- },
- "Racine carrée": {
-  "prefix": "sqrt",
-  "body": "\\sqrt{$1}$0",
-  "description": "Racine carrée"
- },
- "Racine n-ième": {
-  "prefix": "root",
-  "body": "\\sqrt[$1]{$2}$0",
-  "description": "Racine n-ième"
- },
- "Exposant": {
-  "prefix": "pow",
-  "body": "^{$1}$0",
-  "description": "Exposant"
- },
- "Indice": {
-  "prefix": "sub",
-  "body": "_{$1}$0",
-  "description": "Indice"
- },
- "Exponentielle": {
-  "prefix": "exp",
-  "body": "e^{$1}$0",
-  "description": "Exponentielle"
- },
- "Intégrale": {
-  "prefix": "int",
-  "body": "\\int_{$1}^{$2} $3 \\, \\mathrm{d}${4:x}$0",
-  "description": "Intégrale"
- },
- "Somme": {
-  "prefix": "sum",
-  "body": "\\sum_{${1:n}=${2:1}}^{${3:\\infty}} $0",
-  "description": "Somme"
- },
- "Produit": {
-  "prefix": "prod",
-  "body": "\\prod_{${1:n}=${2:1}}^{${3:N}} $0",
-  "description": "Produit"
- },
- "Limite": {
-  "prefix": "lim",
-  "body": "\\lim_{${1:x} \\to ${2:0}} $0",
-  "description": "Limite"
- },
- "Dérivée": {
-  "prefix": "deriv",
-  "body": "\\frac{\\mathrm{d}${1:f}}{\\mathrm{d}${2:x}}$0",
-  "description": "Dérivée"
- },
- "Dérivée partielle": {
-  "prefix": "partial",
-  "body": "\\frac{\\partial ${1:f}}{\\partial ${2:x}}$0",
-  "description": "Dérivée partielle"
- },
- "Vecteur": {
-  "prefix": "vec",
-  "body": "\\vec{$1}$0",
-  "description": "Vecteur"
- },
- "Norme": {
-  "prefix": "norm",
-  "body": "\\lVert $1 \\rVert$0",
-  "description": "Norme"
- },
- "Valeur absolue": {
-  "prefix": "abs",
-  "body": "\\left| $1 \\right|$0",
-  "description": "Valeur absolue"
- },
- "Parenthèses qui s'adaptent": {
-  "prefix": "paren",
-  "body": "\\left( $1 \\right)$0",
-  "description": "Parenthèses qui s'adaptent"
- },
- "Matrice 2×2": {
-  "prefix": "mat",
-  "body": "\\begin{pmatrix} ${1:a} & ${2:b} \\\\\\\\ ${3:c} & ${4:d} \\end{pmatrix}$0",
-  "description": "Matrice 2×2"
- },
- "Déterminant 2×2": {
-  "prefix": "det",
-  "body": "\\begin{vmatrix} ${1:a} & ${2:b} \\\\\\\\ ${3:c} & ${4:d} \\end{vmatrix}$0",
-  "description": "Déterminant 2×2"
- },
- "Accolade par cas": {
-  "prefix": "cases",
-  "body": "\\begin{cases} $1 & \\text{si } $2 \\\\\\\\ $3 & \\text{sinon} \\end{cases}$0",
-  "description": "Accolade par cas"
- },
- "Coefficient binomial": {
-  "prefix": "binom",
-  "body": "\\binom{$1}{$2}$0",
-  "description": "Coefficient binomial"
- },
- "Barre (conjugué, moyenne)": {
-  "prefix": "bar",
-  "body": "\\overline{$1}$0",
-  "description": "Barre (conjugué, moyenne)"
- },
- "Chapeau (estimateur)": {
-  "prefix": "hat",
-  "body": "\\hat{$1}$0",
-  "description": "Chapeau (estimateur)"
- },
- "Texte dans une formule": {
-  "prefix": "text",
-  "body": "\\text{$1}$0",
-  "description": "Texte dans une formule"
- },
- "Probabilité": {
-  "prefix": "proba",
-  "body": "\\mathbb{P}\\left( $1 \\right)$0",
-  "description": "Probabilité"
- },
- "Espérance": {
-  "prefix": "esp",
-  "body": "\\mathbb{E}\\left[ $1 \\right]$0",
-  "description": "Espérance"
- },
- "Variance": {
-  "prefix": "var",
-  "body": "\\operatorname{Var}\\left( $1 \\right)$0",
-  "description": "Variance"
- },
- "Transposée": {
-  "prefix": "transp",
-  "body": "^{\\top}$0",
-  "description": "Transposée"
- },
- "ℝ réels": {
-  "prefix": "RR",
-  "body": "\\mathbb{R} ",
-  "description": "ℝ réels"
- },
- "ℕ naturels": {
-  "prefix": "NN",
-  "body": "\\mathbb{N} ",
-  "description": "ℕ naturels"
- },
- "ℤ entiers": {
-  "prefix": "ZZ",
-  "body": "\\mathbb{Z} ",
-  "description": "ℤ entiers"
- },
- "ℚ rationnels": {
-  "prefix": "QQ",
-  "body": "\\mathbb{Q} ",
-  "description": "ℚ rationnels"
- },
- "ℂ complexes": {
-  "prefix": "CC",
-  "body": "\\mathbb{C} ",
-  "description": "ℂ complexes"
- },
- "∀ pour tout": {
-  "prefix": "forall",
-  "body": "\\forall ",
-  "description": "∀ pour tout"
- },
- "∃ il existe": {
-  "prefix": "exists",
-  "body": "\\exists ",
-  "description": "∃ il existe"
- },
- "∈ appartient": {
-  "prefix": "in",
-  "body": "\\in ",
-  "description": "∈ appartient"
- },
- "∉ n'appartient pas": {
-  "prefix": "notin",
-  "body": "\\notin ",
-  "description": "∉ n'appartient pas"
- },
- "⊂ inclus": {
-  "prefix": "subset",
-  "body": "\\subset ",
-  "description": "⊂ inclus"
- },
- "∪ union": {
-  "prefix": "union",
-  "body": "\\cup ",
-  "description": "∪ union"
- },
- "∩ intersection": {
-  "prefix": "inter",
-  "body": "\\cap ",
-  "description": "∩ intersection"
- },
- "∅ vide": {
-  "prefix": "empty",
-  "body": "\\emptyset ",
-  "description": "∅ vide"
- },
- "→ tend vers": {
-  "prefix": "to",
-  "body": "\\to ",
-  "description": "→ tend vers"
- },
- "↦ associe": {
-  "prefix": "mapsto",
-  "body": "\\mapsto ",
-  "description": "↦ associe"
- },
- "⇒ implique": {
-  "prefix": "implies",
-  "body": "\\implies ",
-  "description": "⇒ implique"
- },
- "⇔ équivaut": {
-  "prefix": "iff",
-  "body": "\\iff ",
-  "description": "⇔ équivaut"
- },
- "≤": {
-  "prefix": "leq",
-  "body": "\\leq ",
-  "description": "≤"
- },
- "≥": {
-  "prefix": "geq",
-  "body": "\\geq ",
-  "description": "≥"
- },
- "≠": {
-  "prefix": "neq",
-  "body": "\\neq ",
-  "description": "≠"
- },
- "≈": {
-  "prefix": "approx",
-  "body": "\\approx ",
-  "description": "≈"
- },
- "∞ infini": {
-  "prefix": "inf",
-  "body": "\\infty ",
-  "description": "∞ infini"
- },
- "±": {
-  "prefix": "pm",
-  "body": "\\pm ",
-  "description": "±"
- },
- "· produit": {
-  "prefix": "cdot",
-  "body": "\\cdot ",
-  "description": "· produit"
- },
- "× produit": {
-  "prefix": "times",
-  "body": "\\times ",
-  "description": "× produit"
- },
- "… points": {
-  "prefix": "dots",
-  "body": "\\ldots ",
-  "description": "… points"
- },
- "∇ gradient": {
-  "prefix": "nabla",
-  "body": "\\nabla ",
-  "description": "∇ gradient"
- },
- "Lettre grecque alpha": {
-  "prefix": "alpha",
-  "body": "\\alpha ",
-  "description": "Lettre grecque alpha"
- },
- "Lettre grecque beta": {
-  "prefix": "beta",
-  "body": "\\beta ",
-  "description": "Lettre grecque beta"
- },
- "Lettre grecque gamma": {
-  "prefix": "gamma",
-  "body": "\\gamma ",
-  "description": "Lettre grecque gamma"
- },
- "Lettre grecque delta": {
-  "prefix": "delta",
-  "body": "\\delta ",
-  "description": "Lettre grecque delta"
- },
- "Lettre grecque epsilon": {
-  "prefix": "epsilon",
-  "body": "\\epsilon ",
-  "description": "Lettre grecque epsilon"
- },
- "Lettre grecque zeta": {
-  "prefix": "zeta",
-  "body": "\\zeta ",
-  "description": "Lettre grecque zeta"
- },
- "Lettre grecque eta": {
-  "prefix": "eta",
-  "body": "\\eta ",
-  "description": "Lettre grecque eta"
- },
- "Lettre grecque theta": {
-  "prefix": "theta",
-  "body": "\\theta ",
-  "description": "Lettre grecque theta"
- },
- "Lettre grecque iota": {
-  "prefix": "iota",
-  "body": "\\iota ",
-  "description": "Lettre grecque iota"
- },
- "Lettre grecque kappa": {
-  "prefix": "kappa",
-  "body": "\\kappa ",
-  "description": "Lettre grecque kappa"
- },
- "Lettre grecque lambda": {
-  "prefix": "lambda",
-  "body": "\\lambda ",
-  "description": "Lettre grecque lambda"
- },
- "Lettre grecque mu": {
-  "prefix": "mu",
-  "body": "\\mu ",
-  "description": "Lettre grecque mu"
- },
- "Lettre grecque nu": {
-  "prefix": "nu",
-  "body": "\\nu ",
-  "description": "Lettre grecque nu"
- },
- "Lettre grecque xi": {
-  "prefix": "xi",
-  "body": "\\xi ",
-  "description": "Lettre grecque xi"
- },
- "Lettre grecque pi": {
-  "prefix": "pi",
-  "body": "\\pi ",
-  "description": "Lettre grecque pi"
- },
- "Lettre grecque rho": {
-  "prefix": "rho",
-  "body": "\\rho ",
-  "description": "Lettre grecque rho"
- },
- "Lettre grecque sigma": {
-  "prefix": "sigma",
-  "body": "\\sigma ",
-  "description": "Lettre grecque sigma"
- },
- "Lettre grecque tau": {
-  "prefix": "tau",
-  "body": "\\tau ",
-  "description": "Lettre grecque tau"
- },
- "Lettre grecque phi": {
-  "prefix": "phi",
-  "body": "\\phi ",
-  "description": "Lettre grecque phi"
- },
- "Lettre grecque chi": {
-  "prefix": "chi",
-  "body": "\\chi ",
-  "description": "Lettre grecque chi"
- },
- "Lettre grecque psi": {
-  "prefix": "psi",
-  "body": "\\psi ",
-  "description": "Lettre grecque psi"
- },
- "Lettre grecque omega": {
-  "prefix": "omega",
-  "body": "\\omega ",
-  "description": "Lettre grecque omega"
- },
- "Lettre grecque Gamma": {
-  "prefix": "Gamma",
-  "body": "\\Gamma ",
-  "description": "Lettre grecque Gamma"
- },
- "Lettre grecque Delta": {
-  "prefix": "Delta",
-  "body": "\\Delta ",
-  "description": "Lettre grecque Delta"
- },
- "Lettre grecque Theta": {
-  "prefix": "Theta",
-  "body": "\\Theta ",
-  "description": "Lettre grecque Theta"
- },
- "Lettre grecque Lambda": {
-  "prefix": "Lambda",
-  "body": "\\Lambda ",
-  "description": "Lettre grecque Lambda"
- },
- "Lettre grecque Xi": {
-  "prefix": "Xi",
-  "body": "\\Xi ",
-  "description": "Lettre grecque Xi"
- },
- "Lettre grecque Pi": {
-  "prefix": "Pi",
-  "body": "\\Pi ",
-  "description": "Lettre grecque Pi"
- },
- "Lettre grecque Sigma": {
-  "prefix": "Sigma",
-  "body": "\\Sigma ",
-  "description": "Lettre grecque Sigma"
- },
- "Lettre grecque Phi": {
-  "prefix": "Phi",
-  "body": "\\Phi ",
-  "description": "Lettre grecque Phi"
- },
- "Lettre grecque Psi": {
-  "prefix": "Psi",
-  "body": "\\Psi ",
-  "description": "Lettre grecque Psi"
- },
- "Lettre grecque Omega": {
-  "prefix": "Omega",
-  "body": "\\Omega ",
-  "description": "Lettre grecque Omega"
- }
+  "Fraction": {
+    "prefix": "frac",
+    "body": "\\frac{$1}{$2}$0",
+    "description": "Fraction"
+  },
+  "Racine carrée": {
+    "prefix": "sqrt",
+    "body": "\\sqrt{$1}$0",
+    "description": "Racine carrée"
+  },
+  "Racine n-ième": {
+    "prefix": "root",
+    "body": "\\sqrt[$1]{$2}$0",
+    "description": "Racine n-ième"
+  },
+  "Exposant": {
+    "prefix": "pow",
+    "body": "^{$1}$0",
+    "description": "Exposant"
+  },
+  "Indice": {
+    "prefix": "sub",
+    "body": "_{$1}$0",
+    "description": "Indice"
+  },
+  "Exponentielle": {
+    "prefix": "exp",
+    "body": "e^{$1}$0",
+    "description": "Exponentielle"
+  },
+  "Intégrale": {
+    "prefix": "int",
+    "body": "\\int_{$1}^{$2} $3 \\, \\mathrm{d}${4:x}$0",
+    "description": "Intégrale"
+  },
+  "Somme": {
+    "prefix": "sum",
+    "body": "\\sum_{${1:n}=${2:1}}^{${3:\\infty}} $0",
+    "description": "Somme"
+  },
+  "Produit": {
+    "prefix": "prod",
+    "body": "\\prod_{${1:n}=${2:1}}^{${3:N}} $0",
+    "description": "Produit"
+  },
+  "Limite": {
+    "prefix": "lim",
+    "body": "\\lim_{${1:x} \\to ${2:0}} $0",
+    "description": "Limite"
+  },
+  "Dérivée": {
+    "prefix": "deriv",
+    "body": "\\frac{\\mathrm{d}${1:f}}{\\mathrm{d}${2:x}}$0",
+    "description": "Dérivée"
+  },
+  "Dérivée partielle": {
+    "prefix": "partial",
+    "body": "\\frac{\\partial ${1:f}}{\\partial ${2:x}}$0",
+    "description": "Dérivée partielle"
+  },
+  "Vecteur": {
+    "prefix": "vec",
+    "body": "\\vec{$1}$0",
+    "description": "Vecteur"
+  },
+  "Norme": {
+    "prefix": "norm",
+    "body": "\\lVert $1 \\rVert$0",
+    "description": "Norme"
+  },
+  "Valeur absolue": {
+    "prefix": "abs",
+    "body": "\\left| $1 \\right|$0",
+    "description": "Valeur absolue"
+  },
+  "Parenthèses qui s'adaptent": {
+    "prefix": "paren",
+    "body": "\\left( $1 \\right)$0",
+    "description": "Parenthèses qui s'adaptent"
+  },
+  "Matrice 2×2": {
+    "prefix": "mat",
+    "body": "\\begin{pmatrix} ${1:a} & ${2:b} \\\\\\\\ ${3:c} & ${4:d} \\end{pmatrix}$0",
+    "description": "Matrice 2×2"
+  },
+  "Déterminant 2×2": {
+    "prefix": "det",
+    "body": "\\begin{vmatrix} ${1:a} & ${2:b} \\\\\\\\ ${3:c} & ${4:d} \\end{vmatrix}$0",
+    "description": "Déterminant 2×2"
+  },
+  "Accolade par cas": {
+    "prefix": "cases",
+    "body": "\\begin{cases} $1 & \\text{si } $2 \\\\\\\\ $3 & \\text{sinon} \\end{cases}$0",
+    "description": "Accolade par cas"
+  },
+  "Coefficient binomial": {
+    "prefix": "binom",
+    "body": "\\binom{$1}{$2}$0",
+    "description": "Coefficient binomial"
+  },
+  "Barre (conjugué, moyenne)": {
+    "prefix": "bar",
+    "body": "\\overline{$1}$0",
+    "description": "Barre (conjugué, moyenne)"
+  },
+  "Chapeau (estimateur)": {
+    "prefix": "hat",
+    "body": "\\hat{$1}$0",
+    "description": "Chapeau (estimateur)"
+  },
+  "Texte dans une formule": {
+    "prefix": "text",
+    "body": "\\text{$1}$0",
+    "description": "Texte dans une formule"
+  },
+  "Probabilité": {
+    "prefix": "proba",
+    "body": "\\mathbb{P}\\left( $1 \\right)$0",
+    "description": "Probabilité"
+  },
+  "Espérance": {
+    "prefix": "esp",
+    "body": "\\mathbb{E}\\left[ $1 \\right]$0",
+    "description": "Espérance"
+  },
+  "Variance": {
+    "prefix": "var",
+    "body": "\\operatorname{Var}\\left( $1 \\right)$0",
+    "description": "Variance"
+  },
+  "Transposée": {
+    "prefix": "transp",
+    "body": "^{\\top}$0",
+    "description": "Transposée"
+  },
+  "ℝ réels": {
+    "prefix": "RR",
+    "body": "\\mathbb{R} ",
+    "description": "ℝ réels"
+  },
+  "ℕ naturels": {
+    "prefix": "NN",
+    "body": "\\mathbb{N} ",
+    "description": "ℕ naturels"
+  },
+  "ℤ entiers": {
+    "prefix": "ZZ",
+    "body": "\\mathbb{Z} ",
+    "description": "ℤ entiers"
+  },
+  "ℚ rationnels": {
+    "prefix": "QQ",
+    "body": "\\mathbb{Q} ",
+    "description": "ℚ rationnels"
+  },
+  "ℂ complexes": {
+    "prefix": "CC",
+    "body": "\\mathbb{C} ",
+    "description": "ℂ complexes"
+  },
+  "∀ pour tout": {
+    "prefix": "forall",
+    "body": "\\forall ",
+    "description": "∀ pour tout"
+  },
+  "∃ il existe": {
+    "prefix": "exists",
+    "body": "\\exists ",
+    "description": "∃ il existe"
+  },
+  "∈ appartient": {
+    "prefix": "in",
+    "body": "\\in ",
+    "description": "∈ appartient"
+  },
+  "∉ n'appartient pas": {
+    "prefix": "notin",
+    "body": "\\notin ",
+    "description": "∉ n'appartient pas"
+  },
+  "⊂ inclus": {
+    "prefix": "subset",
+    "body": "\\subset ",
+    "description": "⊂ inclus"
+  },
+  "∪ union": {
+    "prefix": "union",
+    "body": "\\cup ",
+    "description": "∪ union"
+  },
+  "∩ intersection": {
+    "prefix": "inter",
+    "body": "\\cap ",
+    "description": "∩ intersection"
+  },
+  "∅ vide": {
+    "prefix": "empty",
+    "body": "\\emptyset ",
+    "description": "∅ vide"
+  },
+  "→ tend vers": {
+    "prefix": "to",
+    "body": "\\to ",
+    "description": "→ tend vers"
+  },
+  "↦ associe": {
+    "prefix": "mapsto",
+    "body": "\\mapsto ",
+    "description": "↦ associe"
+  },
+  "⇒ implique": {
+    "prefix": "implies",
+    "body": "\\implies ",
+    "description": "⇒ implique"
+  },
+  "⇔ équivaut": {
+    "prefix": "iff",
+    "body": "\\iff ",
+    "description": "⇔ équivaut"
+  },
+  "≤": {
+    "prefix": "leq",
+    "body": "\\leq ",
+    "description": "≤"
+  },
+  "≥": {
+    "prefix": "geq",
+    "body": "\\geq ",
+    "description": "≥"
+  },
+  "≠": {
+    "prefix": "neq",
+    "body": "\\neq ",
+    "description": "≠"
+  },
+  "≈": {
+    "prefix": "approx",
+    "body": "\\approx ",
+    "description": "≈"
+  },
+  "∞ infini": {
+    "prefix": "inf",
+    "body": "\\infty ",
+    "description": "∞ infini"
+  },
+  "±": {
+    "prefix": "pm",
+    "body": "\\pm ",
+    "description": "±"
+  },
+  "· produit": {
+    "prefix": "cdot",
+    "body": "\\cdot ",
+    "description": "· produit"
+  },
+  "× produit": {
+    "prefix": "times",
+    "body": "\\times ",
+    "description": "× produit"
+  },
+  "… points": {
+    "prefix": "dots",
+    "body": "\\ldots ",
+    "description": "… points"
+  },
+  "∇ gradient": {
+    "prefix": "nabla",
+    "body": "\\nabla ",
+    "description": "∇ gradient"
+  },
+  "Lettre grecque alpha": {
+    "prefix": "alpha",
+    "body": "\\alpha ",
+    "description": "Lettre grecque alpha"
+  },
+  "Lettre grecque beta": {
+    "prefix": "beta",
+    "body": "\\beta ",
+    "description": "Lettre grecque beta"
+  },
+  "Lettre grecque gamma": {
+    "prefix": "gamma",
+    "body": "\\gamma ",
+    "description": "Lettre grecque gamma"
+  },
+  "Lettre grecque delta": {
+    "prefix": "delta",
+    "body": "\\delta ",
+    "description": "Lettre grecque delta"
+  },
+  "Lettre grecque epsilon": {
+    "prefix": "epsilon",
+    "body": "\\epsilon ",
+    "description": "Lettre grecque epsilon"
+  },
+  "Lettre grecque zeta": {
+    "prefix": "zeta",
+    "body": "\\zeta ",
+    "description": "Lettre grecque zeta"
+  },
+  "Lettre grecque eta": {
+    "prefix": "eta",
+    "body": "\\eta ",
+    "description": "Lettre grecque eta"
+  },
+  "Lettre grecque theta": {
+    "prefix": "theta",
+    "body": "\\theta ",
+    "description": "Lettre grecque theta"
+  },
+  "Lettre grecque iota": {
+    "prefix": "iota",
+    "body": "\\iota ",
+    "description": "Lettre grecque iota"
+  },
+  "Lettre grecque kappa": {
+    "prefix": "kappa",
+    "body": "\\kappa ",
+    "description": "Lettre grecque kappa"
+  },
+  "Lettre grecque lambda": {
+    "prefix": "lambda",
+    "body": "\\lambda ",
+    "description": "Lettre grecque lambda"
+  },
+  "Lettre grecque mu": {
+    "prefix": "mu",
+    "body": "\\mu ",
+    "description": "Lettre grecque mu"
+  },
+  "Lettre grecque nu": {
+    "prefix": "nu",
+    "body": "\\nu ",
+    "description": "Lettre grecque nu"
+  },
+  "Lettre grecque xi": {
+    "prefix": "xi",
+    "body": "\\xi ",
+    "description": "Lettre grecque xi"
+  },
+  "Lettre grecque pi": {
+    "prefix": "pi",
+    "body": "\\pi ",
+    "description": "Lettre grecque pi"
+  },
+  "Lettre grecque rho": {
+    "prefix": "rho",
+    "body": "\\rho ",
+    "description": "Lettre grecque rho"
+  },
+  "Lettre grecque sigma": {
+    "prefix": "sigma",
+    "body": "\\sigma ",
+    "description": "Lettre grecque sigma"
+  },
+  "Lettre grecque tau": {
+    "prefix": "tau",
+    "body": "\\tau ",
+    "description": "Lettre grecque tau"
+  },
+  "Lettre grecque phi": {
+    "prefix": "phi",
+    "body": "\\phi ",
+    "description": "Lettre grecque phi"
+  },
+  "Lettre grecque chi": {
+    "prefix": "chi",
+    "body": "\\chi ",
+    "description": "Lettre grecque chi"
+  },
+  "Lettre grecque psi": {
+    "prefix": "psi",
+    "body": "\\psi ",
+    "description": "Lettre grecque psi"
+  },
+  "Lettre grecque omega": {
+    "prefix": "omega",
+    "body": "\\omega ",
+    "description": "Lettre grecque omega"
+  },
+  "Lettre grecque Gamma": {
+    "prefix": "Gamma",
+    "body": "\\Gamma ",
+    "description": "Lettre grecque Gamma"
+  },
+  "Lettre grecque Delta": {
+    "prefix": "Delta",
+    "body": "\\Delta ",
+    "description": "Lettre grecque Delta"
+  },
+  "Lettre grecque Theta": {
+    "prefix": "Theta",
+    "body": "\\Theta ",
+    "description": "Lettre grecque Theta"
+  },
+  "Lettre grecque Lambda": {
+    "prefix": "Lambda",
+    "body": "\\Lambda ",
+    "description": "Lettre grecque Lambda"
+  },
+  "Lettre grecque Xi": {
+    "prefix": "Xi",
+    "body": "\\Xi ",
+    "description": "Lettre grecque Xi"
+  },
+  "Lettre grecque Pi": {
+    "prefix": "Pi",
+    "body": "\\Pi ",
+    "description": "Lettre grecque Pi"
+  },
+  "Lettre grecque Sigma": {
+    "prefix": "Sigma",
+    "body": "\\Sigma ",
+    "description": "Lettre grecque Sigma"
+  },
+  "Lettre grecque Phi": {
+    "prefix": "Phi",
+    "body": "\\Phi ",
+    "description": "Lettre grecque Phi"
+  },
+  "Lettre grecque Psi": {
+    "prefix": "Psi",
+    "body": "\\Psi ",
+    "description": "Lettre grecque Psi"
+  },
+  "Lettre grecque Omega": {
+    "prefix": "Omega",
+    "body": "\\Omega ",
+    "description": "Lettre grecque Omega"
+  }
 }

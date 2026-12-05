@@ -105,11 +105,11 @@ echo "==> Keeping the agents' programs executable"
 (
     cd "$profile/airootfs"
     find home/live/.local/share/claude home/live/.agents home/live/.claude usr/local/lib/node_modules \
-        -type f -perm -u+x -print0 |
-        while IFS= read -r -d '' file; do
+        -type f -perm -u+x -print0 \
+        | while IFS= read -r -d '' file; do
             case $file in
-            home/live/*) owner=1000:1000 ;;
-            *) owner=0:0 ;;
+                home/live/*) owner=1000:1000 ;;
+                *) owner=0:0 ;;
             esac
             printf 'file_permissions+=([%q]="%s:755")\n' "/$file" "$owner"
         done

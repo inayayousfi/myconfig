@@ -93,8 +93,8 @@ head -c 4M /dev/urandom >"$root/home/$user/Pictures/inayos-test/photo.raw"
 arch-chroot "$root" chown -R "$user:$user" "/home/$user"
 (
     cd "$root/home"
-    find "$user/Documents/inayos-test" "$user/Pictures/inayos-test" -type f -print0 |
-        sort -z | xargs -0 sha256sum
+    find "$user/Documents/inayos-test" "$user/Pictures/inayos-test" -type f -print0 \
+        | sort -z | xargs -0 sha256sum
 ) >"$checksums"
 
 echo "==> The old system's boot files on the EFI partition"

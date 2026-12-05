@@ -150,6 +150,17 @@ impl Machine {
                 "virtserialport,chardev=vdagent,name=com.redhat.spice.0",
             ]);
             args.push(["-device", "virtio-rng-pci"]);
+            // An HD Audio controller with a codec that plays and records, driven by
+            // snd_hda_intel as most laptops' sound is. The host hears nothing: the guest's
+            // output is dropped and its input is silence.
+            args.push([
+                "-audiodev",
+                "none,id=sound",
+                "-device",
+                "intel-hda",
+                "-device",
+                "hda-duplex,audiodev=sound",
+            ]);
         }
         args.push(["-device", "qemu-xhci", "-device", "usb-tablet"]);
 

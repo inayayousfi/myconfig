@@ -130,6 +130,15 @@ pub fn answers_file(disk: &DiskChoice, authorized_key: &str, security: Security)
     text
 }
 
+/// The `[network]` table that makes the live system join the Wi-Fi network `ssid` with
+/// `password` before anything needs the network.
+pub fn network(ssid: &str, password: &str) -> String {
+    let mut text = String::from("\n[network]\n");
+    push(&mut text, "wifi_ssid", string(ssid));
+    push(&mut text, "wifi_password", string(password));
+    text
+}
+
 /// Adds the line `key = value`, where `value` is already in TOML form.
 fn push(text: &mut String, key: &str, value: String) {
     writeln!(text, "{key} = {value}").expect("writing to a string succeeds");

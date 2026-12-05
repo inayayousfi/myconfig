@@ -130,7 +130,9 @@ The desktop checks are:
 
 3. The user services `inayos-kanata-tray`, `inayos-kanata` and `inayos-handy` are active.
 
-4. `plasma-org.kde.plasma.desktop-appletsrc` has one panel marked as the top bar and one marked as the dock by the default layout of `dotfiles/plasma`, each with that layout's widgets. A screenshot of the desktop is saved.
+4. PipeWire has a default output and a default microphone, and two seconds of `pw-record` from the microphone give at least half a second of sound. Every Linux guest has an Intel HD Audio controller with a `hda-duplex` codec, which `snd_hda_intel` drives as on most laptops; the host plays nothing and records silence.
+
+5. `plasma-org.kde.plasma.desktop-appletsrc` has one panel marked as the top bar and one marked as the dock by the default layout of `dotfiles/plasma`, each with that layout's widgets. A screenshot of the desktop is saved.
 
 The scenarios are:
 
@@ -147,6 +149,10 @@ The scenarios are:
   Then it runs the desktop checks.
 
 - `gui-install` installs on the blank disk through the installer's screens, with QMP key presses only, as `src/scenario/gui.rs` plans them. It is described below.
+
+- `wifi` tests Wi-Fi through NetworkManager without a Wi-Fi card. `scenario/wifi-ap.sh` loads `mac80211_hwsim` with two simulated radios, keeps NetworkManager off the second one, `wlan1`, and serves a WPA2 network named `inayos-test` from it with `hostapd`, and addresses in `10.42.42.0/24` with `dnsmasq`, which it installs with pacman. The scenario serves the network on the live system, installs on the blank disk with answers whose `[network]` table names it, and checks that the live system's `wlan0` joined it with an address from that range. It then boots the installed system, serves the network there too, and checks that NetworkManager joins it by itself with the connection that the installer copied.
+
+- `displays` starts from the installed disk of the last passed `blank-disk` run with a QXL device of two outputs, runs the desktop checks, then sets the second output's connector on, off and on again through `/sys/class/drm/card*-Virtual-2/status`, which sends the kernel's hotplug event as a cable does. After each change it reads Plasma's panels with `scenario/panels.js` through `qdbus6` and `evaluateScript`, and waits until every screen has one top bar and one dock. Plasma keeps the panels of an unplugged display for when it comes back, so after the unplug it waits until Plasma reports one screen and still both screens' panels, then waits 30 seconds more; after the second plug no panel may be added twice. It checks after each change that `plasmashell` and `kwin_wayland` kept their pids, because Plasma 6.8 crashes when a panel of an unplugged display is changed, and saves a screenshot.
 
 - `secure-boot` and `broken-kernel` test the boot chain. They are described below.
 

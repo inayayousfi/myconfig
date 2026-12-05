@@ -74,6 +74,17 @@ const SHRINK_SIZE_GIB: u32 = 30;
 const SEED_LABEL: &str = "CIDATA";
 const LIVE_USER_DATA: &str = include_str!("../../scenario/live-user-data");
 const LAPTOP_DISK_SCRIPT: &str = include_str!("../../scenario/laptop-disk.sh");
+const WIFI_ACCESS_POINT_SCRIPT: &str = include_str!("../../scenario/wifi-ap.sh");
+const PANELS_SCRIPT: &str = include_str!("../../scenario/panels.js");
+/// How long Plasma may take to give a plugged display its panels, or to drop an unplugged one.
+const DISPLAY_TIMEOUT: Duration = Duration::from_secs(2 * 60);
+/// How long the displays scenario waits after an unplug, so a crash that follows it shows.
+const UNPLUG_SETTLE: Duration = Duration::from_secs(30);
+/// The Wi-Fi network that the wifi scenario serves and joins.
+const WIFI_SSID: &str = "inayos-test";
+const WIFI_PASSPHRASE: &str = "inayos-test-passphrase";
+/// How long NetworkManager may take to join the Wi-Fi network.
+const WIFI_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 /// The installer reads its answers here on the live system.
 const LIVE_ANSWERS: &str = "/root/inayos-answers.toml";
 const LIVE_LOG: &str = "/var/log/inayos-installer.log";
@@ -166,6 +177,14 @@ pub enum Name {
     Rollback,
     /// Like rollback, from the kept encrypted disk.
     RollbackEncrypted,
+    /// Serves a WPA2 network from a simulated radio, installs on the blank disk with the
+    /// answers joining it from the other radio, and checks that the installed system joins it
+    /// again by itself.
+    Wifi,
+    /// Starts from the installed disk of the last passed blank-disk run with two display
+    /// outputs, plugs the second display in, unplugs it and plugs it in again, and checks
+    /// that each display gets its top bar and dock and that Plasma and KWin keep running.
+    Displays,
 }
 
 impl Name {
@@ -175,6 +194,8 @@ impl Name {
             Name::ReinstallKeepHome => "reinstall-keep-home",
             Name::ShrinkExt4 => "shrink-ext4",
             Name::GuiInstall => "gui-install",
+            Name::Wifi => "wifi",
+            Name::Displays => "displays",
             Name::SecureBoot => "secure-boot",
             Name::BrokenKernel => "broken-kernel",
             Name::Encrypted => "encrypted",
@@ -213,13 +234,16 @@ impl Name {
             | Name::ArchNews
             | Name::SnapshotCleanup
             | Name::Rollback
-            | Name::RollbackEncrypted => self
+            | Name::RollbackEncrypted
+            | Name::Displays => self
                 .starts_from()
                 .expect("these scenarios start from a kept disk")
                 .boot(),
-            Name::BlankDisk | Name::ReinstallKeepHome | Name::ShrinkExt4 | Name::GuiInstall => {
-                Boot::Uefi
-            }
+            Name::BlankDisk
+            | Name::ReinstallKeepHome
+            | Name::ShrinkExt4
+            | Name::GuiInstall
+            | Name::Wifi => Boot::Uefi,
         }
     }
 
@@ -232,7 +256,8 @@ impl Name {
             | Name::PacmanUpdate
             | Name::ArchNews
             | Name::SnapshotCleanup
-            | Name::Rollback => Some(Kept::Plain),
+            | Name::Rollback
+            | Name::Displays => Some(Kept::Plain),
             Name::TpmWiped
             | Name::HibernateEncrypted
             | Name::FirmwareDbUpdate
@@ -241,6 +266,7 @@ impl Name {
             | Name::ReinstallKeepHome
             | Name::ShrinkExt4
             | Name::GuiInstall
+            | Name::Wifi
             | Name::SecureBoot
             | Name::Encrypted
             | Name::BesideWindows
@@ -468,6 +494,8 @@ pub fn run(name: Name, watch: bool, repository: &Path) -> Result<(), ScenarioErr
         guest: name.guest(),
         secure_boot: name.secure_boot(),
         encryption: name.encryption(),
+        wifi: name == Name::Wifi,
+        displays: if name == Name::Displays { 2 } else { 1 },
         installed: installed.clone(),
         installed_copy: installed_copy.clone(),
         repository: repository.to_owned(),
@@ -573,6 +601,10 @@ struct Scenario {
     secure_boot: bool,
     /// The encryption answer of the install.
     encryption: bool,
+    /// Whether the answers join the test Wi-Fi network.
+    wifi: bool,
+    /// The display outputs of the guest.
+    displays: u8,
     /// The kept installed disk the scenario started from.
     installed: Option<Layer>,
     /// Where a scenario that keeps its installed disk copies it before its first boot.
@@ -655,6 +687,28 @@ impl Scenario {
                     "vm: ~/{MARKER} survived the reinstall, and the user kept its uid and gid"
                 );
                 self.check_desktop(&user)
+            }
+            Name::Displays => {
+                let user = self.boot_installed()?;
+                self.check_desktop(&user)?;
+                self.check_displays(&user)
+            }
+            Name::Wifi => {
+                let live = self.boot_live()?;
+                self.serve_wifi(&live, "live", "")?;
+                self.install(
+                    &live,
+                    &DiskChoice::WipeDisk {
+                        device: DEVICE,
+                        system_size_gib: SYSTEM_SIZE_GIB,
+                    },
+                    "wipe-disk",
+                )?;
+                self.check_wifi_joined(&live, "the live system")?;
+                self.power_off(&live, "systemctl poweroff")?;
+                let user = self.boot_installed()?;
+                self.serve_wifi(&user, "installed", &sudo(""))?;
+                self.check_wifi_joined(&user, "the installed system")
             }
             Name::GuiInstall => {
                 self.install_through_gui()?;
@@ -830,6 +884,105 @@ impl Scenario {
         Ok(())
     }
 
+    /// Plugs the second display in, unplugs it and plugs it in again through the connector's
+    /// sysfs status, which sends the same hotplug event as a cable. Checks after each change
+    /// that every connected display has one top bar and one dock and that the Plasma shell and
+    /// KWin kept their processes.
+    fn check_displays(&mut self, user: &Guest) -> Result<(), StepError> {
+        let probe = self.write("panels.js", PANELS_SCRIPT)?;
+        user.copy_to(&probe, "/tmp/inayos-panels.js")?;
+        let pids = |user: &Guest| -> Result<String, StepError> {
+            Ok(user.run(&format!(
+                "pgrep -u {GUEST_USER} -x plasmashell && pgrep -u {GUEST_USER} -x kwin_wayland"
+            ))?)
+        };
+        let before = pids(user)?;
+        // Plasma keeps the panels of an unplugged display for when it comes back, and the
+        // layout scripts leave them alone, so the unplugged step still sees two screens' panels.
+        let steps = [
+            ("on", 2, 2, "plugged-in"),
+            ("off", 1, 2, "unplugged"),
+            ("on", 2, 2, "plugged-in-again"),
+        ];
+        for (status, screens, panel_screens, label) in steps {
+            println!("vm: setting the second display {status}");
+            user.run(&sudo(&format!(
+                "sh -c 'for connector in /sys/class/drm/card*-Virtual-2; do echo {status} > \"$connector/status\"; done'"
+            )))?;
+            let expected = expected_panels(screens, panel_screens);
+            let mut seen = String::new();
+            self.wait_until(
+                &format!("Plasma reports {expected:?}"),
+                DISPLAY_TIMEOUT,
+                || {
+                    let output = user.run(
+                        "DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus \
+                         qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+                         \"$(cat /tmp/inayos-panels.js)\"",
+                    );
+                    match output {
+                        Ok(text) => {
+                            seen = text.trim().to_owned();
+                            Ok(if seen == expected {
+                                Ok(())
+                            } else {
+                                Err(format!("Plasma has {seen:?}, not {expected:?}"))
+                            })
+                        }
+                        Err(SshError::Failed { stderr, .. }) => Ok(Err(stderr)),
+                        Err(error) => Err(error.into()),
+                    }
+                },
+            )?;
+            if status == "off" {
+                thread::sleep(UNPLUG_SETTLE);
+            }
+            let now = pids(user)?;
+            if now != before {
+                return Err(StepError::Check(format!(
+                    "the Plasma shell or KWin restarted after the display was {label}: pids {before:?}, now {now:?}"
+                )));
+            }
+            self.screenshot(&format!("display-{label}.png"))?;
+            println!("vm: {seen}, and Plasma and KWin kept running");
+        }
+        Ok(())
+    }
+
+    /// Serves the test Wi-Fi network from a simulated radio of `guest`, running the script with
+    /// `prefix`, such as sudo for a user.
+    fn serve_wifi(&mut self, guest: &Guest, label: &str, prefix: &str) -> Result<(), StepError> {
+        println!("vm: serving the Wi-Fi network {WIFI_SSID} on {label}");
+        let script = self.write("wifi-ap.sh", WIFI_ACCESS_POINT_SCRIPT)?;
+        guest.copy_to(&script, "/tmp/wifi-ap.sh")?;
+        guest.run_logged(
+            &format!("{prefix}bash /tmp/wifi-ap.sh {WIFI_SSID} {WIFI_PASSPHRASE}"),
+            &self.log(&format!("wifi-ap-{label}")),
+        )?;
+        Ok(())
+    }
+
+    /// Waits until wlan0 of `guest` is connected to the test network with an address from its
+    /// DHCP server.
+    fn check_wifi_joined(&mut self, guest: &Guest, what: &str) -> Result<(), StepError> {
+        println!("vm: waiting until {what} joins {WIFI_SSID}");
+        self.wait_until(
+            &format!("wlan0 of {what} is connected to {WIFI_SSID} with a 10.42.42 address"),
+            WIFI_TIMEOUT,
+            || {
+                run_succeeds(
+                    guest,
+                    &format!(
+                        "nmcli -g GENERAL.STATE,GENERAL.CONNECTION device show wlan0 | grep -qx '{WIFI_SSID}' \
+                         && ip -4 -o address show dev wlan0 | grep -q ' 10\\.42\\.42\\.'"
+                    ),
+                )
+            },
+        )?;
+        println!("vm: {what} joined {WIFI_SSID}");
+        Ok(())
+    }
+
     /// Boots the stick and installs on the blank target disk with the default layout.
     fn install_on_blank_disk(&mut self) -> Result<(), StepError> {
         let live = self.boot_live()?;
@@ -906,7 +1059,7 @@ impl Scenario {
             layer: self.layer.clone(),
             sockets: Sockets::in_dir(&self.runtime),
             media,
-            displays: 1,
+            displays: self.displays,
             serial: Some(
                 self.layer
                     .dir()
@@ -951,10 +1104,11 @@ impl Scenario {
         disk: &DiskChoice,
         label: &str,
     ) -> Result<Result<(), SshError>, StepError> {
-        let answers = self.write(
-            &format!("answers-{label}.toml"),
-            &answers_file::answers_file(disk, &self.public_key, self.security()),
-        )?;
+        let mut text = answers_file::answers_file(disk, &self.public_key, self.security());
+        if self.wifi {
+            text.push_str(&answers_file::network(WIFI_SSID, WIFI_PASSPHRASE));
+        }
+        let answers = self.write(&format!("answers-{label}.toml"), &text)?;
         live.copy_to(&answers, LIVE_ANSWERS)?;
         self.copy_binaries(live)?;
         println!("vm: running the installer with {}", answers.display());
@@ -1100,6 +1254,30 @@ impl Scenario {
                 )
             },
         )?;
+
+        println!("vm: checking that PipeWire plays and records sound");
+        self.wait_until(
+            "PipeWire has a default output and a default microphone",
+            DESKTOP_TIMEOUT,
+            || {
+                run_succeeds(
+                    user,
+                    "wpctl inspect @DEFAULT_AUDIO_SINK@ >/dev/null && wpctl inspect @DEFAULT_AUDIO_SOURCE@ >/dev/null",
+                )
+            },
+        )?;
+        // Handy dictates from the default microphone, so one second of recording must arrive.
+        let recorded = user.run(
+            "rm -f /tmp/inayos-microphone.wav; \
+             timeout 2 pw-record --rate 16000 --channels 1 /tmp/inayos-microphone.wav || true; \
+             stat -c %s /tmp/inayos-microphone.wav",
+        )?;
+        let bytes: u64 = recorded.trim().parse().unwrap_or(0);
+        if bytes < 16_000 {
+            return Err(StepError::Check(format!(
+                "two seconds of recording from the default microphone gave {bytes} bytes, less than half a second of sound"
+            )));
+        }
 
         println!("vm: checking the panels of the default layout");
         let appletsrc_copy = self
@@ -1276,6 +1454,16 @@ fn keep_screenshots(layer: &Path, last_pass: &Path) -> io::Result<()> {
 }
 
 /// Runs `remote` as a check that has not passed yet when it fails in the guest.
+/// What `panels.js` prints when Plasma has `screens` screens and each of the screens
+/// `0..panel_screens` has one top bar and one dock.
+fn expected_panels(screens: u8, panel_screens: u8) -> String {
+    let mut panels: Vec<String> = (0..panel_screens)
+        .flat_map(|screen| [format!("{screen}:dock"), format!("{screen}:top")])
+        .collect();
+    panels.sort();
+    format!("screens={screens} {}", panels.join(" "))
+}
+
 fn run_succeeds(guest: &Guest, remote: &str) -> Result<Result<(), String>, StepError> {
     match guest.run(remote) {
         Ok(_) => Ok(Ok(())),

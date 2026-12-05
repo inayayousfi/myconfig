@@ -41,6 +41,17 @@ if [[ -f $overlay/packages.x86_64 ]]; then
     cat "$build/releng-packages.x86_64" "$overlay/packages.x86_64" >"$profile/packages.x86_64"
 fi
 
+echo "==> Logging each firmware file the kernel loads, for the drivers module"
+# The drivers module installs the packages that hold the firmware files that the stick's
+# kernel loaded. The kernel names each one only with this debug option, and the larger log
+# buffer keeps those lines from the start of the boot for dmesg.
+mapfile -t entries < <(grep -rl 'archisosearchuuid=' "$profile/efiboot" "$profile/grub" "$profile/syslinux")
+if ((${#entries[@]} == 0)); then
+    echo "error: no boot entry of the profile names archisosearchuuid" >&2
+    exit 1
+fi
+sed -i 's/archisosearchuuid=%ARCHISO_UUID%/& firmware_class.dyndbg=+p log_buf_len=4M/' "${entries[@]}"
+
 echo "==> Placing the installer binaries and the InayOS repository"
 install -D -m 755 "$installer" "$profile/airootfs/usr/local/bin/inayos-installer"
 install -D -m 755 "$system_binary" "$profile/airootfs/usr/local/lib/inayos/inayos"

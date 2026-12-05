@@ -619,6 +619,7 @@ impl Scenario {
             Name::BlankDisk => {
                 let live = self.boot_live()?;
                 self.check_live_agents(&live)?;
+                self.check_live_firmware_log(&live)?;
                 self.install(
                     &live,
                     &DiskChoice::WipeDisk {
@@ -630,6 +631,7 @@ impl Scenario {
                 self.power_off(&live, "systemctl poweroff")?;
                 self.copy_installed_disk()?;
                 let user = self.boot_installed()?;
+                self.check_drivers(&user)?;
                 self.check_desktop(&user)
             }
             Name::SecureBoot => {
@@ -708,7 +710,14 @@ impl Scenario {
                 self.power_off(&live, "systemctl poweroff")?;
                 let user = self.boot_installed()?;
                 self.serve_wifi(&user, "installed", &sudo(""))?;
-                self.check_wifi_joined(&user, "the installed system")
+                self.check_wifi_joined(&user, "the installed system")?;
+                // Joining loaded the Wi-Fi regulatory database, a firmware file of the stick.
+                user.run("pacman -Q wireless-regdb").map_err(|error| {
+                    StepError::Check(format!(
+                        "the live system loaded regulatory.db, and the install lacks wireless-regdb: {error}"
+                    ))
+                })?;
+                Ok(())
             }
             Name::GuiInstall => {
                 self.install_through_gui()?;
@@ -863,6 +872,46 @@ impl Scenario {
     /// Checks that the live user can start Claude Code and pi with the `ai` configuration: the
     /// instructions, the skills Claude Code reads through its links, the settings and the
     /// tools the agents call. Logging in needs an account, so the check stops before it.
+    /// Checks that the stick's kernel logs each firmware file it loads, which the drivers
+    /// module of the install reads.
+    fn check_live_firmware_log(&mut self, live: &Guest) -> Result<(), StepError> {
+        println!("vm: checking that the live kernel logs the firmware files it loads");
+        live.run(
+            "grep -qw 'firmware_class.dyndbg=+p' /proc/cmdline \
+             && grep 'drivers/base/firmware_loader/main.c' /proc/dynamic_debug/control | grep -q ' =p '",
+        )
+        .map_err(|error| {
+            StepError::Check(format!(
+                "the live kernel does not log the firmware files it loads: {error}"
+            ))
+        })?;
+        Ok(())
+    }
+
+    /// Checks that the install kept no firmware package that this machine does not load, and
+    /// that `inayos drivers check` finds everything the hardware needs. The virtual hardware
+    /// loads no firmware. `script` gives sudo the terminal it asks the password on. The
+    /// password comes a few seconds later, because sudo discards what the terminal holds
+    /// when it turns echo off.
+    fn check_drivers(&mut self, user: &Guest) -> Result<(), StepError> {
+        println!("vm: checking the drivers of the installed system");
+        let firmware = user.run("pacman -Qq | grep '^linux-firmware' || true")?;
+        if !firmware.trim().is_empty() {
+            return Err(StepError::Check(format!(
+                "the virtual machine loads no firmware, but the install kept {}",
+                firmware.split_whitespace().collect::<Vec<_>>().join(", ")
+            )));
+        }
+        user.run_logged(
+            &format!(
+                "(sleep 5; printf '%s\n' '{GUEST_PASSWORD}') | script --quiet --return --command 'inayos drivers check' /dev/null"
+            ),
+            &self.log("drivers-check"),
+        )
+        .map_err(|error| StepError::Check(format!("inayos drivers check failed: {error}")))?;
+        Ok(())
+    }
+
     fn check_live_agents(&mut self, live: &Guest) -> Result<(), StepError> {
         println!("vm: checking the agents of the live user");
         let script = "set -e\n\

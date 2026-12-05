@@ -142,7 +142,21 @@ pub(crate) fn check(m: &Machine, answers: &Answers, settings: &Settings) -> Resu
         if let Some(password) = &wifi.password {
             connect = connect.arg("password").secret(password.0.as_str());
         }
-        m.run(connect)?;
+        // NetworkManager connects only to a network of its last scan, which can be older than
+        // the network, so each try scans first and waits for the scan.
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            // A refused scan, for example one asked during another, leaves the last results.
+            m.run_any(
+                &Command::query("nmcli").args(["device", "wifi", "list", "--rescan", "yes"]),
+            )?;
+            match m.run(connect.clone()) {
+                Ok(_) => break,
+                Err(error) if tries >= WIFI_TRIES => return Err(error),
+                Err(_) => m.sink.step("Scanning for Wi-Fi networks again"),
+            }
+        }
     }
     m.sink.step("Checking the Arch mirrors");
     let sync = m.run_any(&Command::action("pacman").arg("-Sy"))?;
@@ -157,6 +171,9 @@ pub(crate) fn check(m: &Machine, answers: &Answers, settings: &Settings) -> Resu
         kept_owner,
     })
 }
+
+/// How many times the checks scan and try to join the answers' Wi-Fi network.
+const WIFI_TRIES: u32 = 3;
 
 /// The modules to install, in profile order, split by what a failure of each means for the
 /// new system.

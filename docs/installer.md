@@ -70,7 +70,7 @@ The core rejects unknown keys and checks every value before the install starts.
 | `language` | Locale. It must have a line in `/etc/locale.gen`. |
 | `timezone` | Optional, `UTC` by default. It must exist under `/usr/share/zoneinfo`. |
 | `hostname` | 1 to 63 letters, digits and `-`, not starting or ending with `-`. |
-| `[network]` `wifi_ssid`, `wifi_password` | Optional. The live system connects with `nmcli` before anything else needs the network. A password needs a network name. |
+| `[network]` `wifi_ssid`, `wifi_password` | Optional. The live system connects with `nmcli` before anything else needs the network. NetworkManager joins only a network of its last scan, so the installer scans first, and tries three times. A password needs a network name. |
 | `[disk]` `choice` | `wipe-disk`, `reinstall-keep-home`, `shrink-ext4-keep-home` or `beside-windows`. |
 | `[disk]` `device` | The whole disk. |
 | `[disk]` `system_size_gib` | Btrfs system size for `wipe-disk` and `shrink-ext4-keep-home`, from 20 GiB. Optional for `beside-windows`, where the system gets 150 GiB without it, or the most the disk allows when that is less. |

@@ -28,6 +28,10 @@ pub trait Module {
     /// What the module needs on the machine. The "still needed?" check reads it.
     fn footprint(&self, ctx: &Context) -> Footprint;
 
+    /// The pacman packages outside the catalog that the module needs, by name. The
+    /// "still needed?" check reads them too. Empty by default.
+    fn named_packages(&self, ctx: &Context) -> Vec<String>;
+
     fn install(&self, ctx: &Context) -> ModuleResult;
     fn verify(&self, ctx: &Context) -> ModuleResult;
 
@@ -83,6 +87,7 @@ impl Context<'_> {
 
     // Recorded changes. Each one records the previous state before acting.
     pub fn install_packages(&self, packages: &[Package]) -> ModuleResult;
+    pub fn install_named_packages(&self, names: &[String]) -> ModuleResult;
     pub fn uninstall_packages(&self, packages: &[Package]) -> ModuleResult;
     pub fn set(&self, setting: Setting, value: &str) -> ModuleResult;
     pub fn add(&self, setting: Setting) -> ModuleResult;
@@ -227,7 +232,7 @@ Before changing anything, a module records what was there. The state lives in on
 
 - **Declines.** A module that asks before installing records a decline when the person says no. A decline has nothing to undo.
 
-- **Packages.** `install_packages` records only the packages that were missing, each one before it installs them, so a failed install leaves a record of every package it may have installed. A package that was already there is never uninstalled by `remove`. `uninstall_packages` records the packages it removes in the same way, so `remove` can reinstall them.
+- **Packages.** `install_packages` records only the packages that were missing, each one before it installs them, so a failed install leaves a record of every package it may have installed. A package that was already there is never uninstalled by `remove`. `uninstall_packages` records the packages it removes in the same way, so `remove` can reinstall them. `install_named_packages` does the same for pacman packages outside the catalog, whose names a module finds at run time, such as the firmware packages of `drivers`; the module lists them in `Module::named_packages` for the "still needed?" check.
 
 - **Atomic updates.** The runner writes the whole file to a temporary file in the same directory, flushes it to disk, then renames it over `state.json`. A crash leaves either the old file or the new one, never half of each. A lock file stops two runs from writing at the same time.
 

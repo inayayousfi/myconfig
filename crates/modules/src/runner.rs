@@ -558,10 +558,16 @@ impl Questions for RemoveQuestions<'_, '_> {
             .filter(|module| {
                 let footprint = module.footprint(ctx);
                 match needed {
-                    Needed::Package(spec) => footprint
-                        .packages
-                        .iter()
-                        .any(|package| same_package(spec, package)),
+                    Needed::Package(spec) => {
+                        footprint
+                            .packages
+                            .iter()
+                            .any(|package| same_package(spec, package))
+                            || module
+                                .named_packages(ctx)
+                                .iter()
+                                .any(|name| name == spec.name)
+                    }
                     Needed::Setting(setting) => footprint.settings.contains(setting),
                 }
             })

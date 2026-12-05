@@ -5258,3 +5258,122 @@ fn a_failed_module_is_tried_again_once_per_retry_wait() {
         assert_eq!(io.notes.borrow().len() as u32, passes_on.min(3) - 1);
     }
 }
+
+/// An AMD laptop with Wi-Fi, Bluetooth and a battery, whose kernel loaded a MediaTek file of
+/// an installed package and an AMD graphics file that this system lacks, and did not find a
+/// file that no package holds. `owners` maps installed files to their package for
+/// `pacman -Qqo`, and `repository-files` maps the repositories' files for `pacman -Fq`.
+fn drivers_system(sandbox: &Sandbox) {
+    system(sandbox);
+    let root = sandbox.root.join("system");
+    for folder in [
+        "proc",
+        "sys/bus/pci/drivers/amdgpu",
+        "sys/bus/pci/drivers/mt7925e",
+        "sys/class/bluetooth/hci0",
+        "sys/class/power_supply/BAT0",
+        "sys/class/power_supply/AC",
+    ] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    fs::write(root.join("proc/cpuinfo"), "vendor_id\t: AuthenticAMD\n").unwrap();
+    fs::write(root.join("sys/bus/pci/drivers/amdgpu/0000:04:00.0"), "").unwrap();
+    fs::write(root.join("sys/bus/pci/drivers/mt7925e/0000:03:00.0"), "").unwrap();
+    fs::write(root.join("sys/class/power_supply/BAT0/type"), "Battery\n").unwrap();
+    fs::write(root.join("sys/class/power_supply/AC/type"), "Mains\n").unwrap();
+    fs::write(
+        sandbox.root.join("kernel-log"),
+        "\
+mt7925e 0000:03:00.0: Loading firmware from /lib/firmware/mediatek/mt7925/WIFI_RAM_CODE_MT7925_1_1.bin.zst
+amdgpu 0000:04:00.0: Loading firmware from /lib/firmware/amdgpu/gc_11_5_2_pfp.bin.zst
+foo 0000:05:00.0: Direct firmware load for foo/nothing.bin failed with error -2
+",
+    )
+    .unwrap();
+    fs::write(
+        sandbox.root.join("owners"),
+        "/usr/lib/firmware/mediatek/mt7925/WIFI_RAM_CODE_MT7925_1_1.bin.zst linux-firmware-mediatek\n\
+         /usr/lib/firmware/amdgpu/gc_11_5_2_pfp.bin.zst linux-firmware-amdgpu\n",
+    )
+    .unwrap();
+    fs::write(
+        sandbox.root.join("repository-files"),
+        "usr/lib/firmware/amdgpu/gc_11_5_2_pfp.bin.zst core/linux-firmware-amdgpu\n",
+    )
+    .unwrap();
+    fs::write(sandbox.root.join("installed/linux-firmware-mediatek"), "").unwrap();
+    for program in ["journalctl", "dmesg"] {
+        sandbox.fake(program, r#"cat "$INAYOS_TEST_ROOT/kernel-log""#);
+    }
+    sandbox.fake(
+        "pacman",
+        r#"printf 'pacman %s\n' "$*" >> "$INAYOS_TEST_LOG"
+root="$INAYOS_TEST_ROOT"
+case "$1" in
+    -Q) [ -e "$root/installed/$2" ] ;;
+    -Qi) printf 'Name            : %s\nRequired By     : None\n' "$2" ;;
+    -Qqo) while read -r path package; do
+            [ "$path" = "$2" ] && [ -e "$root/installed/$package" ] && { echo "$package"; exit 0; }
+        done < "$root/owners"; exit 1 ;;
+    -Fy) ;;
+    -Fq) while read -r path package; do
+            [ "$path" = "$2" ] && { echo "$package"; exit 0; }
+        done < "$root/repository-files"; exit 1 ;;
+    -S) shift; for name in "$@"; do case "$name" in -*) ;; *) : > "$root/installed/$name" ;; esac; done ;;
+    -Rs) shift; for name in "$@"; do case "$name" in -*) ;; *) rm -f "$root/installed/$name" ;; esac; done ;;
+esac"#,
+    );
+}
+
+#[test]
+fn drivers_install_the_firmware_the_kernel_loaded_and_the_packages_of_the_hardware_until_removed() {
+    let sandbox = Sandbox::new("drivers");
+    drivers_system(&sandbox);
+    let modules: [&dyn Module; 1] = [&crate::Drivers];
+    let io = Answers::new(None);
+    sandbox
+        .with(&io, |ctx| runner::install(ctx, &modules, &modules))
+        .unwrap();
+    let added = [
+        "linux-firmware-amdgpu",
+        "amd-ucode",
+        "vulkan-radeon",
+        "bluez",
+        "power-profiles-daemon",
+    ];
+    for package in added.iter().chain(&["linux-firmware-mediatek"]) {
+        assert!(sandbox.installed(package), "{package} is not installed");
+    }
+    // The firmware updates of fwupd need an EFI System Resource Table, which this one lacks.
+    assert!(!sandbox.installed("fwupd"));
+    assert!(enabled(&sandbox, ServiceScope::System, "bluetooth.service"));
+    let state = fs::read_to_string(sandbox.root.join("state/state.json")).unwrap();
+    assert!(state.contains(r#""format": 4"#), "{state}");
+    assert!(state.contains("named_package_installed"), "{state}");
+    for (name, result) in sandbox.with(&io, |ctx| runner::verify(ctx, &modules)) {
+        assert!(result.is_ok(), "{name}: {result:?}");
+    }
+
+    // A package the hardware needs that went missing fails the check and names the fix.
+    fs::remove_file(sandbox.root.join("installed/vulkan-radeon")).unwrap();
+    let results = sandbox.with(&io, |ctx| runner::verify(ctx, &modules));
+    let error = results[0].1.as_ref().unwrap_err().to_string();
+    assert!(
+        error.contains("vulkan-radeon") && error.contains("inayos drivers install"),
+        "{error}"
+    );
+
+    sandbox
+        .with(&io, |ctx| runner::remove(ctx, &modules, &modules, false))
+        .unwrap();
+    for package in added {
+        assert!(!sandbox.installed(package), "{package} is still installed");
+    }
+    // Remove leaves what was there before the install.
+    assert!(sandbox.installed("linux-firmware-mediatek"));
+    assert!(!enabled(
+        &sandbox,
+        ServiceScope::System,
+        "bluetooth.service"
+    ));
+}

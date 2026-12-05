@@ -36,6 +36,7 @@ mod boot_rescue;
 mod bootvine;
 mod cli;
 mod docker;
+mod drivers;
 mod encryption;
 mod environment_inventory;
 mod flatpak;
@@ -94,6 +95,7 @@ pub use boot_rescue::BootRescue;
 pub use bootvine::Bootvine;
 pub use cli::Cli;
 pub use docker::Docker;
+pub use drivers::Drivers;
 pub use encryption::Encryption;
 pub use environment_inventory::EnvironmentInventory;
 pub use flatpak::Flatpak;
@@ -179,6 +181,12 @@ pub trait Module: Sync {
     fn needs(&self) -> &'static [Need];
 
     fn footprint(&self, ctx: &Context) -> Footprint;
+
+    /// The pacman packages outside the package catalog that the module needs, by name,
+    /// which the "still needed?" check of `remove` reads beside `footprint`.
+    fn named_packages(&self, _ctx: &Context) -> Vec<String> {
+        Vec::new()
+    }
 
     /// Whether install installs or removes packages. The runner skips such a module when
     /// the package database refresh failed.

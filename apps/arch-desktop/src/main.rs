@@ -12,6 +12,8 @@ static MODULES: &[&dyn Module] = &[
     },
     // Before the modules that install the inayos package from it.
     &InayosRepository,
+    // Early, so the firmware that Wi-Fi and graphics need is there whatever fails later.
+    &Drivers,
     &SystemTuning,
     &WakeSources,
     &Snapshots,

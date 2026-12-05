@@ -9,10 +9,10 @@ use super::{
 };
 use crate::{Answers, Error, host::Command, parse};
 
-const BASE_PACKAGES: [&str; 8] = [
+/// No firmware: the drivers module installs the firmware packages that the hardware loads.
+const BASE_PACKAGES: [&str; 7] = [
     "base",
     "linux",
-    "linux-firmware",
     "btrfs-progs",
     "e2fsprogs",
     "dosfstools",
@@ -75,9 +75,9 @@ pub(crate) fn install(
         m.run(Command::action("systemctl").args(["start", "pacman-init.service"]))?;
     }
     let cpuinfo = m.read(Path::new("/proc/cpuinfo"))?;
-    let mut packages = vec![BASE_PACKAGES[0], BASE_PACKAGES[1], BASE_PACKAGES[2]];
+    let mut packages = vec![BASE_PACKAGES[0], BASE_PACKAGES[1]];
     packages.extend(parse::microcode(&cpuinfo));
-    packages.extend(&BASE_PACKAGES[3..]);
+    packages.extend(&BASE_PACKAGES[2..]);
     packages.extend(INAYOS_PACKAGES);
     let config = Path::new(PACSTRAP_CONFIG);
     let live = m.read(Path::new("/etc/pacman.conf"))?;

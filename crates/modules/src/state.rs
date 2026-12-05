@@ -24,7 +24,10 @@ use crate::{
 ///   `myconfig` state folder name the `inayos` one, where `open_moving` moved them.
 /// - Format 3: what myconfig installed under its own names sits in the leftovers group,
 ///   which `crate::leftovers` describes, instead of under the modules that recorded it.
-pub const FORMAT: u32 = 3;
+/// - Format 4: a package can be recorded by its pacman name, as `NamedPackageInstalled`,
+///   when a module only learns the name at run time. Format 3 never holds one, so it
+///   reads unchanged.
+pub const FORMAT: u32 = 4;
 const WRITTEN_BY: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Serialize, Deserialize)]
@@ -290,6 +293,11 @@ pub enum Change {
     LocalPackage {
         name: String,
     },
+    /// A pacman package outside the package catalog, whose name the module found at run
+    /// time, such as the firmware package that holds a file a driver loaded.
+    NamedPackageInstalled {
+        name: String,
+    },
     /// The person declined the module's install, so its verify passes. The next install
     /// asks again, and a yes marks this record undone.
     Declined,
@@ -341,6 +349,7 @@ impl Change {
             Self::Moved { from, to, .. } => format!("moved {} to {}", from.display(), to.display()),
             Self::WslDistribution { name } => format!("WSL distribution {name}"),
             Self::LocalPackage { name } => format!("local package {name}"),
+            Self::NamedPackageInstalled { name } => format!("installed package {name}"),
             Self::Declined => "declined install".to_owned(),
             Self::Undone { .. } | Self::Removed => String::new(),
         }
@@ -352,28 +361,10 @@ impl Change {
         let sh = ctx.shell;
         match self {
             Self::PackageInstalled(package) => {
-                let manager = ctx.packages();
-                let spec = ctx.spec(*package)?;
-                if !manager.installed(ctx, spec)? {
-                    return Ok(Outcome::Done);
-                }
-                if manager.running_kernel(ctx)?.as_deref() == Some(spec.name) {
-                    ctx.note(&format!(
-                        "Kept {}: it is the running kernel. Remove tries again later.",
-                        spec.name
-                    ));
-                    return Ok(Outcome::Stays);
-                }
-                let dependents = manager.dependents(ctx, spec)?;
-                let with_dependents = !dependents.is_empty();
-                if let Some(outcome) = questions.still_needed(Needed::Package(spec), dependents) {
-                    return Ok(outcome);
-                }
-                if with_dependents {
-                    manager.uninstall_with_dependents(ctx, spec)?;
-                } else {
-                    manager.uninstall(ctx, &[spec])?;
-                }
+                return undo_install(ctx, ctx.spec(*package)?, questions);
+            }
+            Self::NamedPackageInstalled { name } => {
+                return undo_install(ctx, crate::context::named_spec(name), questions);
             }
             Self::PackageUninstalled(package) => {
                 let manager = ctx.packages();
@@ -653,6 +644,37 @@ pub(crate) enum Outcome {
 }
 
 /// A recorded change that something other than its own module may still need.
+/// Uninstalls the package that `spec` names, unless it is gone, the running kernel, or
+/// still needed.
+fn undo_install(
+    ctx: &Context,
+    spec: PackageSpec,
+    questions: &dyn Questions,
+) -> ModuleResult<Outcome> {
+    let manager = ctx.packages();
+    if !manager.installed(ctx, spec)? {
+        return Ok(Outcome::Done);
+    }
+    if manager.running_kernel(ctx)?.as_deref() == Some(spec.name) {
+        ctx.note(&format!(
+            "Kept {}: it is the running kernel. Remove tries again later.",
+            spec.name
+        ));
+        return Ok(Outcome::Stays);
+    }
+    let dependents = manager.dependents(ctx, spec)?;
+    let with_dependents = !dependents.is_empty();
+    if let Some(outcome) = questions.still_needed(Needed::Package(spec), dependents) {
+        return Ok(outcome);
+    }
+    if with_dependents {
+        manager.uninstall_with_dependents(ctx, spec)?;
+    } else {
+        manager.uninstall(ctx, &[spec])?;
+    }
+    Ok(Outcome::Done)
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Needed<'a> {
     Package(PackageSpec),
@@ -883,6 +905,9 @@ fn migrate(mut file: StateFile, moved: Option<(&Path, &Path)>) -> ModuleResult<S
     if file.format == 2 {
         migrate_from_2(&mut file)?;
         file.format = 3;
+    }
+    if file.format == 3 {
+        file.format = 4;
     }
     Ok(file)
 }

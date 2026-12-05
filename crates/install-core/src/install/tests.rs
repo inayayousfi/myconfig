@@ -165,7 +165,7 @@ const LIVE_PACMAN_CONF: &str = "[options]\nSigLevel = Required DatabaseOptional\
 fn base_system(ucode: &str) -> Vec<String> {
     vec![
         format!(
-            "pacstrap -K -C /tmp/inayos-pacstrap.conf /mnt base linux linux-firmware {ucode}btrfs-progs \
+            "pacstrap -K -C /tmp/inayos-pacstrap.conf /mnt base linux {ucode}btrfs-progs \
              e2fsprogs dosfstools sudo networkmanager inayos-keyring inayos"
         ),
         "systemd-firstboot --root=/mnt --force --locale=en_US.UTF-8 --keymap=us \

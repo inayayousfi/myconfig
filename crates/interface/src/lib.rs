@@ -65,6 +65,9 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// Shows the packages this machine's hardware needs, or installs the missing ones.
+    #[command(subcommand)]
+    Drivers(DriversAction),
     /// Prints the module names in profile order.
     List {
         /// Follows each name with `:` and the modules it hard-needs, separated by spaces,
@@ -75,6 +78,32 @@ enum Command {
     /// Steps the installer starts by itself, such as an elevated child or a login service.
     #[command(hide = true, subcommand)]
     Internal(Internal),
+}
+
+#[derive(Subcommand)]
+enum DriversAction {
+    /// Lists the packages the hardware needs and why, and fails when one is missing.
+    Check,
+    /// Installs the packages the hardware needs.
+    Install,
+}
+
+impl DriversAction {
+    /// The verify or install of the drivers module that the action is.
+    fn command(self) -> Command {
+        let modules = vec![inayos_modules::Drivers::NAME.to_owned()];
+        match self {
+            DriversAction::Check => Command::Verify {
+                modules,
+                installer_mode: false,
+            },
+            DriversAction::Install => Command::Install {
+                modules,
+                installer_mode: false,
+                answers: None,
+            },
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -118,6 +147,7 @@ pub fn main(profile: Profile<'_>) -> ExitCode {
             Ok(false)
         }
         Some(Command::Internal(step)) => run_internal(step).map(|()| false),
+        Some(Command::Drivers(action)) => run_plain(&profile, action.command()),
         Some(command) => run_plain(&profile, command),
     };
     report(result)
@@ -298,7 +328,7 @@ fn run_plain(profile: &Profile<'_>, command: Command) -> ModuleResult<bool> {
             (select(profile, modules)?, false)
         }
         Command::Remove { modules, .. } => select_removal(profile, modules)?,
-        Command::List { .. } | Command::Internal(_) => return Ok(false),
+        Command::List { .. } | Command::Internal(_) | Command::Drivers(_) => return Ok(false),
     };
     let (mode, io): (RunMode, Box<dyn Interaction>) = match &command {
         Command::Install {
@@ -370,7 +400,7 @@ fn run_plain(profile: &Profile<'_>, command: Command) -> ModuleResult<bool> {
                 };
                 Ok(report.unanswered)
             }
-            Command::List { .. } | Command::Internal(_) => Ok(false),
+            Command::List { .. } | Command::Internal(_) | Command::Drivers(_) => Ok(false),
         },
     )
 }

@@ -12,6 +12,7 @@ use crate::{Error, host::Command, host::Host, install::machine::Machine, sink::S
 pub const LOCKED_MODULES: &[&str] = &[
     "plasma-version",
     "base",
+    "drivers",
     "system-tuning",
     "kde-plasma",
     "refind",

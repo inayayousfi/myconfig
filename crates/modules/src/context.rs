@@ -518,6 +518,31 @@ impl<'a> Context<'a> {
         Ok(())
     }
 
+    /// Installs the pacman packages that `names` lists, which the module found at run time
+    /// outside the package catalog, and records each missing one before installing it, so
+    /// `remove` can uninstall it.
+    pub fn install_named_packages(&self, names: &[String]) -> ModuleResult {
+        let manager = self.packages();
+        let mut missing = Vec::new();
+        for name in names {
+            let spec = named_spec(name);
+            if !manager.installed(self, spec)? {
+                self.record(Change::NamedPackageInstalled { name: name.clone() })?;
+                missing.push(spec);
+            }
+        }
+        if missing.is_empty() {
+            return Ok(());
+        }
+        manager.install(self, &missing)?;
+        for spec in missing {
+            if !manager.installed(self, spec)? {
+                manager.still_missing(self, spec)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Uninstalls the installed packages and records each one before uninstalling it, so
     /// `remove` can reinstall them.
     pub fn uninstall_packages(&self, packages: &[Package]) -> ModuleResult {
@@ -892,7 +917,7 @@ impl<'a> Context<'a> {
 
     /// Whether a service starts at boot or login. `systemctl is-enabled` reads the unit
     /// links, so it answers in installer mode too.
-    fn service_enabled(&self, unit: &str, scope: ServiceScope) -> ModuleResult<bool> {
+    pub(crate) fn service_enabled(&self, unit: &str, scope: ServiceScope) -> ModuleResult<bool> {
         let user = scope_argument(scope);
         let (_, state) =
             self.read_unchecked(cmd!(self.shell, "systemctl {user...} is-enabled {unit}"))?;
@@ -1217,4 +1242,15 @@ fn text(bytes: Vec<u8>) -> String {
         text.pop();
     }
     text
+}
+
+/// The pacman package `name`, which a module found at run time outside the package
+/// catalog. A package specification holds a name for the whole run, so the name is kept
+/// until the program ends; a run names a handful of such packages.
+pub(crate) fn named_spec(name: &str) -> PackageSpec {
+    PackageSpec {
+        tool: inayos_utils::PackageTool::Pacman,
+        name: Box::leak(name.to_owned().into_boxed_str()),
+        apt_repository: None,
+    }
 }

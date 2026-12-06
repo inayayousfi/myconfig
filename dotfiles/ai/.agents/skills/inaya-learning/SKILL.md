@@ -38,7 +38,7 @@ A conclusion comes only once every base it needs is laid down, and I am the one 
 
 ## One small brick per session
 
-A session covers one brick, an idea small enough for the fog around it to lift entirely in one session. Keep it that small, because too much new at once swamps me. A tiny brick feels like learning nothing, for example a partial derivative is only an ordinary derivative computed while the other variables stay fixed. Still, the brick goes in whole before the next one starts. When what I ask for is bigger than one brick, say so and cut it. To test a brick, list the notions it brings that I have not met before. If there is more than one, it is more than one brick.
+A session covers one brick, an idea small enough for the fog around it to lift entirely in one session. Keep it that small, because too much new at once swamps me. A tiny brick feels like learning nothing. Still, the brick goes in whole before the next one starts. When what I ask for is bigger than one brick, say so and cut it. To test a brick, list the notions it brings that I have not met before. If there is more than one, it is more than one brick.
 
 ## Two ways in
 

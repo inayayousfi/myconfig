@@ -47,7 +47,8 @@ The theme is not in the Arch repositories. The repository keeps it, already buil
 The archive comes from commit `839848b9a8a38a92a6936e30c4abe35cc6f2546d` of that repository, with two fixes:
 
 - The theme folder holds `dist/`, then `src/scalable/` as `cursors_scalable/`, then each SVG that `src/cursorSVG` names and the `progress` and `wait` frames, as the `cursors/install.sh` script means to. The script itself deletes the folder before each cursor, so it leaves only the last SVG, and KWin, which draws the SVG cursors, then shows no MacTahoe cursor.
-- Each SVG cursor takes the hotspot of its bitmap cursor's 32-pixel image, since the SVGs are drawn on a 32-unit canvas. The hotspots of `src/scalable/` come from another theme and put the click about a pixel off the arrow tip, and almost three pixels off the hand.
+- Each SVG cursor takes the hotspot of its bitmap cursor's 32-pixel image, since the SVGs are drawn on a 32-unit canvas. The hotspots of `src/scalable/` come from another theme and put the click about a pixel off the arrow tip.
+- The hand's hotspot sits on its fingertip, at 13.5 by 7.5 on the 32-unit canvas, in the SVG cursors and at every size of the bitmap cursor. The theme puts it at 16 by 6, where a centered hand would have its fingertip, so the click landed about three pixels right of the finger and two above it.
 
 ## Wallpapers
 

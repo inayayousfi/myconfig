@@ -8,6 +8,12 @@
           "tex"
         ],
         "path": "./formules.json"
+      },
+      {
+        "language": [
+          "tex"
+        ],
+        "path": "./latex.json"
       }
     ]
   }

@@ -1,12 +1,12 @@
 {
   "Formule dans le texte": {
-    "prefix": "mk",
+    "prefix": "mi",
     "body": "\\$$1\\$$0",
-    "description": "Formule dans le texte"
+    "description": "Formule dans la phrase"
   },
-  "Formule centrée": {
-    "prefix": "dm",
-    "body": ["\\$\\$", "$1", "\\$\\$", "$0"],
-    "description": "Formule centrée sur sa ligne"
+  "Bloc de formules": {
+    "prefix": "mm",
+    "body": ["\\$\\$", "\\\\begin{aligned}", "$1", "\\\\end{aligned}", "\\$\\$", "$0"],
+    "description": "Bloc centré, aligné sur les & de ses lignes"
   }
 }

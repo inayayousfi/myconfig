@@ -12,7 +12,9 @@ The config copies and pastes through the system clipboard (`clipboard=unnamedplu
 
 ## Mathematics
 
-In Markdown and LaTeX buffers, the Mathematics section of `init.lua` adds formula shortcuts to the completion menu, offered only inside a formula, and keys behind `M`, which which-key lists after a pause. Code buffers keep `M` and the rest of the config unchanged. Each save builds the PDF with Pandoc or latexmk when they are installed.
+In Markdown and LaTeX buffers, the Mathematics section of `init.lua` adds keys behind `M`, which which-key lists after a pause. Code buffers keep `M` and the rest of the config unchanged. Each save builds the PDF with Pandoc or latexmk when they are installed. The config sets `tex_flavor` to `latex`, because Neovim otherwise opens a `.tex` file without a LaTeX preamble as plain TeX, where none of this applies.
+
+The snippets in `snippets/` write a formula in the sentence (`mi`), a block of formulas (`mm`) and, in LaTeX only, a whole document (`doc`). The block is always an `aligned` environment, so it holds one line or several lines lined up on their `&`: without it, a block shows a single line and LaTeX refuses `&`.
 
 Snacks draws formulas as images in terminals that speak the Kitty graphics protocol. It needs ImageMagick and the `latex` tree-sitter parser. No package carries a working build of that parser, so the first Markdown or LaTeX buffer has nvim-treesitter build it when the `tree-sitter` command is installed. On CachyOS the math module installs both programs. A terminal that reports no size in pixels, such as Herdr, gets a guessed cell size and receives the image data instead of a file path.
 

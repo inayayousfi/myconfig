@@ -433,7 +433,17 @@ require("snacks").setup({
   indent = { enabled = true },
   words = { enabled = true },
   notifier = { enabled = true },
-  image = { enabled = true },
+  -- A formula keeps its source visible, with its image drawn below it.
+  -- conceal must be a function: Snacks wraps a plain false in a closure
+  -- that returns itself, which counts as true.
+  image = {
+    enabled = true,
+    doc = {
+      conceal = function()
+        return false
+      end,
+    },
+  },
 })
 
 -- Lists the keys that can follow a prefix, at the bottom right, only after a

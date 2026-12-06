@@ -279,6 +279,13 @@ local function attach(buf)
   if vim.bo[buf].filetype == "tex" then
     pcall(vim.treesitter.start, buf, "latex")
   end
+  -- Snacks sets up its images on the first file read from disk, so a file
+  -- that was never read, such as one named by its first :w, showed no
+  -- formula. Both calls do nothing when already done.
+  if Snacks and Snacks.image then
+    Snacks.image.setup()
+    Snacks.image.doc.attach(buf)
+  end
 
   vim.b[buf].maths_autobuild = true
 

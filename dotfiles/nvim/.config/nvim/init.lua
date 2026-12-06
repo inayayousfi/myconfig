@@ -3,6 +3,8 @@ vim.g.loaded_netrw = 1
 vim.g.loaded_netrwPlugin = 1
 vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"
+-- A .tex file is LaTeX, never plain TeX, so the Mathematics section applies.
+vim.g.tex_flavor = "latex"
 vim.opt.number = true
 vim.opt.relativenumber = false
 vim.opt.wrap = false
@@ -167,45 +169,12 @@ require("nvim-tree").setup({
 
 local filetypes = { markdown = true, tex = true }
 
--- Tree-sitter nodes that hold a formula, in the markdown_inline and latex
--- parsers.
-local math_nodes = {
-  latex_block = true,
-  inline_formula = true,
-  displayed_equation = true,
-  math_environment = true,
-}
-
 local function have(program)
   return vim.fn.executable(program) == 1
 end
 
 local function notify(message, level)
   vim.notify(message, level or vim.log.levels.INFO, { title = "Maths" })
-end
-
-local function inside_math_node(ignore_injections)
-  local ok, node = pcall(vim.treesitter.get_node, { ignore_injections = ignore_injections })
-  while ok and node do
-    if math_nodes[node:type()] then
-      return true
-    end
-    node = node:parent()
-  end
-  return false
-end
-
---- Whether the cursor is inside a formula. The parser does not see a formula
---- until its closing $ is typed, so an odd number of $ before the cursor on
---- the line also counts.
-local function in_math()
-  if inside_math_node(false) or inside_math_node(true) then
-    return true
-  end
-  local col = vim.api.nvim_win_get_cursor(0)[2]
-  local before = vim.api.nvim_get_current_line():sub(1, col):gsub("\\%$", "")
-  local _, dollars = before:gsub("%$", "")
-  return dollars % 2 == 1
 end
 
 -- One build at a time per buffer; a save during a build asks for one more.
@@ -391,12 +360,6 @@ local function size_images_without_pixels()
   end
 end
 
---- Whether the current buffer is a Markdown or LaTeX one and the cursor is
---- inside a formula.
-local function in_formula_buffer()
-  return filetypes[vim.bo.filetype] == true and in_math()
-end
-
 require("blink.cmp").setup({
   keymap = { preset = "enter" },
   appearance = {
@@ -408,32 +371,6 @@ require("blink.cmp").setup({
   },
   sources = {
     default = { "lsp", "path", "snippets", "buffer" },
-    per_filetype = {
-      markdown = { inherit_defaults = true, "maths" },
-      tex = { inherit_defaults = true, "maths" },
-    },
-    providers = {
-      -- The formula shortcuts, offered only inside a formula.
-      maths = {
-        name = "Maths",
-        module = "blink.cmp.sources.snippets",
-        score_offset = 10,
-        opts = {
-          friendly_snippets = false,
-          search_paths = { vim.fn.stdpath("config") .. "/snippets-maths" },
-        },
-        should_show_items = function()
-          return in_math()
-        end,
-      },
-      -- Inside a formula, words already in the file would repeat the
-      -- formula shortcuts, so they are left out there.
-      buffer = {
-        should_show_items = function()
-          return not in_formula_buffer()
-        end,
-      },
-    },
   },
   fuzzy = {
     implementation = "prefer_rust_with_warning",

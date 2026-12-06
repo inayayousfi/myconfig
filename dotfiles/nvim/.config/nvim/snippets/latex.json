@@ -1,0 +1,15 @@
+{
+  "Document LaTeX": {
+    "prefix": "doc",
+    "body": [
+      "\\documentclass{article}",
+      "\\usepackage{amsmath}",
+      "\\begin{document}",
+      "\\begin{align*}",
+      "$0",
+      "\\end{align*}",
+      "\\end{document}"
+    ],
+    "description": "En-tête d'un document LaTeX, curseur dans align*"
+  }
+}

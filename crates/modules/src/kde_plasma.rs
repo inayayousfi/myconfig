@@ -1,5 +1,5 @@
-//! KDE Plasma with Breeze Dark in the Lilas colors, the pink accent, IBM Plex fonts, video
-//! wallpapers, a top bar and a dock.
+//! KDE Plasma with Breeze Dark in the Lilas colors, the pink accent, IBM Plex fonts, the
+//! MacTahoe cursor, video wallpapers, a top bar and a dock.
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -14,7 +14,8 @@ use crate::{
     deploy::verify_package,
     plasma_version::require_supported_plasma,
     support::{
-        require_executable, require_file, require_programs, user_runtime_directory, verify_packages,
+        require_executable, require_file, require_programs, user_runtime_directory,
+        verify_packages, with_temporary_directory,
     },
 };
 
@@ -92,8 +93,15 @@ const LOOK_AND_FEEL: &str = "inayos.desktop";
 const COLOR_SCHEME: &str = "Lilas";
 /// The pink that Black & Pink uses in the terminal and Zsh.
 const ACCENT_COLOR: &str = "255,78,173";
-const CURSOR_THEME: &str = "breeze_cursors";
-const CURSOR_SIZE: &str = "24";
+/// The rounded macOS Tahoe pointer, from vinceliuice's MacTahoe icon theme, in place of the
+/// Breeze pointer.
+const CURSOR_THEME: &str = "MacTahoe-cursors";
+/// MacTahoe draws a smaller arrow than Breeze at the same size: at 32 its arrow is a little
+/// larger than the Breeze arrow at 24.
+const CURSOR_SIZE: &str = "32";
+/// Where the cursor theme goes. Plasma's cursor tool does not look in
+/// `~/.local/share/icons`, so the theme goes to the system folder.
+const CURSOR_FOLDER: &str = "/usr/share/icons";
 const LIBINPUT_PLUGINS: &str = "/etc/libinput/plugins";
 const LAYOUT_SERVICE: &str = "inayos-plasma-layout.service";
 /// Plasma Login Manager, the login screen.
@@ -396,7 +404,30 @@ pub(crate) fn set_gtk_cursor_size(ctx: &Context) -> ModuleResult {
     Ok(())
 }
 
+/// Unpacks the MacTahoe theme into the system icon folder. The archive keeps the theme's
+/// links between cursor names, which the embedded files would turn into copies.
+fn install_cursor_theme(ctx: &Context) -> ModuleResult {
+    let sh = ctx.shell;
+    let theme = Path::new(CURSOR_FOLDER).join(CURSOR_THEME);
+    if ctx.succeeds(cmd!(sh, "sudo test -e {theme}"))? {
+        return Ok(());
+    }
+    with_temporary_directory("cursor-theme", |directory| {
+        let archive = directory.join("mactahoe-cursors.tar.xz");
+        fs::write(
+            &archive,
+            KDE_PLASMA_ASSETS.cursors.mactahoe_cursors_tar_xz.content,
+        )?;
+        ctx.created(&theme, true)?;
+        ctx.run(cmd!(
+            sh,
+            "sudo tar -xJf {archive} -C {CURSOR_FOLDER} --no-same-owner"
+        ))
+    })
+}
+
 fn configure_cursor(ctx: &Context) -> ModuleResult {
+    install_cursor_theme(ctx)?;
     ctx.set(Setting::CursorTheme, CURSOR_THEME)?;
     set_gtk_cursor_size(ctx)?;
     // Without dconf, GSettings keeps no value between sessions.
@@ -515,6 +546,7 @@ impl Module for KdePlasma {
                 "fc-match",
                 "systemctl",
                 "sudo",
+                "tar",
             ],
         )?;
         ctx.enable_service(LOGIN_SERVICE, ServiceScope::System)?;
@@ -614,6 +646,12 @@ impl Module for KdePlasma {
             if !ctx.succeeds(cmd!(ctx.shell, "sudo test -f {path}"))? {
                 return Err(format!("required file is missing: {}", path.display()).into());
             }
+        }
+        let cursor = Path::new(CURSOR_FOLDER)
+            .join(CURSOR_THEME)
+            .join("cursors/default");
+        if !ctx.succeeds(cmd!(ctx.shell, "sudo test -e {cursor}"))? {
+            return Err(format!("required file is missing: {}", cursor.display()).into());
         }
         require_default_fonts(ctx)?;
         for (path, _) in wallpapers(ctx.home) {

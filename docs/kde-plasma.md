@@ -10,7 +10,7 @@ The module enables Plasma Login Manager, `plasmalogin.service`, without starting
 
 ## Theme and settings
 
-The module applies the `inayos.desktop` global theme of the `plasma` package with personal settings: the Lilas color scheme, the pink accent color, IBM Plex fonts, input settings and window rules. The theme holds a copy of Breeze Dark's `contents/defaults`, so it applies Breeze Dark's colors, icons, styles and splash screen, and its default layout is the InayOS panel layout.
+The module applies the `inayos.desktop` global theme of the `plasma` package with personal settings: the Lilas color scheme, the pink accent color, IBM Plex fonts, the MacTahoe cursor, input settings and window rules. The theme holds a copy of Breeze Dark's `contents/defaults`, so it applies Breeze Dark's colors, icons, styles and splash screen, and its default layout is the InayOS panel layout.
 
 The `plasma` package installs the Lilas color scheme, a dark lilac scheme that replaces the blue-grey of Breeze Dark. The module applies it after the global theme, because the global theme applies the Breeze Dark colors, and applies the accent after the scheme, because the accent recolors it. Its colors come from the desktop video and from the user's preference for pastel mint and lilac:
 
@@ -37,6 +37,17 @@ KRunner opens in the middle of the screen instead of under the top edge, and com
 The session uses a US keyboard layout whose right Alt key is the Compose key: press and release it, then type a sequence such as `'` `e` for é. The login and lock screens keep the system layout from `localectl`.
 
 The interface uses IBM Plex Sans and the fixed-width font is BlexMono Nerd Font Mono, the IBM Plex Mono copy with Nerd Font icons. The `plasma` package's fontconfig file makes IBM Plex Sans, IBM Plex Serif and BlexMono Nerd Font Mono the defaults for programs that ask for sans-serif, serif or monospace text. The module also installs Noto CJK, because the IBM Plex fonts have no Chinese, Japanese or Korean characters.
+
+## Cursor
+
+The pointer is MacTahoe Cursors, the rounded macOS Tahoe pointer from [vinceliuice's MacTahoe icon theme](https://github.com/vinceliuice/MacTahoe-icon-theme/tree/main/cursors), under the GPL-3.0 license that the theme folder carries. It replaces the Breeze pointer at size 32: MacTahoe draws a smaller arrow than Breeze at the same size, and at 32 its arrow is a little larger than the Breeze arrow at 24.
+
+The theme is not in the Arch repositories. The repository keeps it, already built, in `dotfiles/assets/kde-plasma/cursors/mactahoe-cursors.tar.xz`: an archive keeps the links between cursor names, which the embedded files would turn into copies, and it weighs 350 KB instead of 28 MB. The module unpacks it into `/usr/share/icons/MacTahoe-cursors`, because Plasma's cursor tool does not look in `~/.local/share/icons`, and `remove` deletes that folder. `verify` fails when the folder lacks its default cursor.
+
+The archive comes from commit `839848b9a8a38a92a6936e30c4abe35cc6f2546d` of that repository, with two fixes:
+
+- The theme folder holds `dist/`, then `src/scalable/` as `cursors_scalable/`, then each SVG that `src/cursorSVG` names and the `progress` and `wait` frames, as the `cursors/install.sh` script means to. The script itself deletes the folder before each cursor, so it leaves only the last SVG, and KWin, which draws the SVG cursors, then shows no MacTahoe cursor.
+- Each SVG cursor takes the hotspot of its bitmap cursor's 32-pixel image, since the SVGs are drawn on a 32-unit canvas. The hotspots of `src/scalable/` come from another theme and put the click about a pixel off the arrow tip, and almost three pixels off the hand.
 
 ## Wallpapers
 

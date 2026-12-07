@@ -110,6 +110,7 @@ const WINDOW_RULE: &str = "inayos-picture-in-picture";
 
 const LAYOUT_COMMAND: &str = ".local/bin/inayos-plasma-layout";
 const PANEL_SCRIPT: &str = ".local/share/kwin/scripts/inayos-panels/metadata.json";
+const PANEL_SCRIPT_ID: &str = "inayos-panels";
 
 /// Where the video wallpapers go. The layout script reads the desktop video from there.
 const WALLPAPERS: &str = ".local/share/wallpapers/inayos";
@@ -595,6 +596,13 @@ impl Module for KdePlasma {
             // The installed system's KWin reads the new settings when it starts.
             let _ = ctx.on_running_system("reconfigure the running KWin", || {
                 if ctx.succeeds(cmd!(sh, "qdbus6 org.kde.KWin /KWin"))? {
+                    // KWin keeps a loaded script's code in memory, and reconfigure
+                    // loads only the enabled scripts that are not loaded, so the new
+                    // file runs only after an unload.
+                    ctx.run(cmd!(
+                        sh,
+                        "qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript {PANEL_SCRIPT_ID}"
+                    ))?;
                     ctx.run(cmd!(
                         sh,
                         "qdbus6 org.kde.KWin /KWin org.kde.KWin.reconfigure"

@@ -54,7 +54,7 @@ The archive comes from commit `839848b9a8a38a92a6936e30c4abe35cc6f2546d` of that
 
 The desktop and the lock screen play muted, looping videos through the Smart Video Wallpaper Reborn plugin, which the module installs from the AUR with the FFmpeg backend of Qt Multimedia.
 
-`dotfiles/assets/wallpapers/original/` keeps the videos as downloaded from MoeWalls. `dotfiles/assets/wallpapers/reencoded/` holds the same videos scaled to a height of 1200 pixels without sound, which costs less to decode. The binary embeds only the re-encoded videos, and the module copies them to `~/.local/share/wallpapers/inayos/`.
+`dotfiles/assets/wallpapers/` keeps the videos as downloaded from MoeWalls, in 3840 by 2160 pixels, so they stay sharp on any display. A copy scaled to one display looked blurred on a larger one. The binary embeds them, and the module copies them to `~/.local/share/wallpapers/inayos/`.
 
 The desktop plays `anime-cat-girl-lying-down-in-bed.mp4`. The layout script sets it on every desktop the first time it runs, together with the plugin and its battery threshold, so a wallpaper the user picks later stays. The video pauses behind a maximized or fullscreen window and on battery below 30%.
 

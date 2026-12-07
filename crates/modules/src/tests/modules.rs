@@ -1441,6 +1441,30 @@ fn a_rule_file_that_kwin_rewrote_keeps_its_order_list() {
 }
 
 #[test]
+fn install_reloads_the_panels_script_in_a_running_kwin() {
+    let sandbox = Sandbox::new("kde-plasma-reload");
+    plasma(&sandbox);
+    sandbox.fake(
+        "qdbus6",
+        r#"[ "$1" = org.kde.KWin ] || exit 1
+printf 'qdbus6 %s\n' "$*" >> "$MYCONFIG_TEST_LOG""#,
+    );
+    let modules: [&dyn Module; 1] = [&crate::KdePlasma];
+    let io = Answers::new(None);
+    sandbox
+        .with(&io, |ctx| runner::install(ctx, &modules, &modules))
+        .unwrap();
+    let calls = fs::read_to_string(sandbox.root.join("calls")).unwrap();
+    let unload = calls
+        .find("qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript myconfig-panels")
+        .expect("the panels script is unloaded");
+    let reconfigure = calls
+        .find("qdbus6 org.kde.KWin /KWin org.kde.KWin.reconfigure")
+        .expect("KWin reloads its configuration");
+    assert!(unload < reconfigure);
+}
+
+#[test]
 fn a_cursor_theme_that_plasma_keeps_only_in_its_defaults_still_verifies() {
     let sandbox = Sandbox::new("kde-plasma-cursor-defaults");
     plasma(&sandbox);

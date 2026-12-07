@@ -104,6 +104,7 @@ const WINDOW_RULE: &str = "myconfig-picture-in-picture";
 
 const LAYOUT_COMMAND: &str = ".local/bin/myconfig-plasma-layout";
 const PANEL_SCRIPT: &str = ".local/share/kwin/scripts/myconfig-panels/metadata.json";
+const PANEL_SCRIPT_ID: &str = "myconfig-panels";
 
 /// Where the video wallpapers go. The layout script reads the desktop video from there.
 const WALLPAPERS: &str = ".local/share/wallpapers/myconfig";
@@ -579,6 +580,13 @@ impl Module for KdePlasma {
         let _bus = sh.push_env("DBUS_SESSION_BUS_ADDRESS", bus);
         ctx.run(cmd!(sh, "systemctl --user daemon-reload"))?;
         if ctx.succeeds(cmd!(sh, "qdbus6 org.kde.KWin /KWin"))? {
+            // KWin keeps a loaded script's code in memory, and reconfigure loads only
+            // the enabled scripts that are not loaded, so the new file runs only after
+            // an unload.
+            ctx.run(cmd!(
+                sh,
+                "qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript {PANEL_SCRIPT_ID}"
+            ))?;
             ctx.run(cmd!(
                 sh,
                 "qdbus6 org.kde.KWin /KWin org.kde.KWin.reconfigure"

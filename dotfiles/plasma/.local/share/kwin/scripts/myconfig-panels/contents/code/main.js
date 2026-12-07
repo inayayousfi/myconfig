@@ -243,8 +243,10 @@ function updatePointerState() {
     });
 }
 
-function onCurrentDesktop(window) {
-    return (window.onAllDesktops || window.desktops.includes(workspace.currentDesktop))
+// Each display has its own current desktop, and workspace.currentDesktop is
+// only the one of the display that holds the active window.
+function onCurrentDesktop(window, output) {
+    return (window.onAllDesktops || window.desktops.includes(workspace.currentDesktopForScreen(output)))
         && (window.activities.length === 0 || window.activities.includes(workspace.currentActivity));
 }
 
@@ -255,7 +257,7 @@ function fullscreenOn(output) {
         && !isFullscreenException(window)
         && window.output
         && window.output.name === output.name
-        && onCurrentDesktop(window));
+        && onCurrentDesktop(window, output));
 }
 
 function updateTopBars() {

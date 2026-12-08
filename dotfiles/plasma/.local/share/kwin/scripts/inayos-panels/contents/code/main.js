@@ -2,11 +2,19 @@
 // window. Shows the dock, and the top bar over such a window, while the pointer
 // is near their screen edge, and hides them again once the pointer and their
 // menus are gone.
+// The top bar reserves no space: windows go below it. A window that is not kept
+// above is moved down from under the bar when it opens, is dropped there, or
+// leaves the maximized, fullscreen or kept-above state.
 const activationDepth = 24;
 const hideDelay = 400;
+// The height that layout.js gives the top bar.
+const topBarHeight = 32;
+// A window leaving the maximized or fullscreen state gets its new geometry
+// only once the application has answered.
+const settleDelay = 300;
 const visibleMode = "windowsgobelow";
 const hiddenMode = "autohide";
-const alwaysMode = "none";
+const alwaysMode = "windowsgobelow";
 // KWin's MaximizeFull: maximized both horizontally and vertically.
 const maximizeFull = 3;
 const states = new Map();
@@ -359,12 +367,42 @@ function updateFullscreenLayer(window) {
     }
 }
 
+function keepBelowTopBar(window) {
+    if (window.deleted
+        || !(window.normalWindow || window.dialog)
+        || window.keepAbove
+        || window.fullScreen
+        || window.maximizeMode !== 0
+        || window.move
+        || window.resize
+        || !window.output) {
+        return;
+    }
+    const geometry = window.frameGeometry;
+    const barBottom = window.output.geometry.y + topBarHeight;
+    if (geometry.y < barBottom) {
+        window.frameGeometry = {
+            x: geometry.x,
+            y: barBottom,
+            width: geometry.width,
+            height: geometry.height,
+        };
+    }
+}
+
 function watchWindow(window) {
+    const settleTimer = newTimer(settleDelay, () => keepBelowTopBar(window));
     window.fullScreenChanged.connect(() => {
         updateFullscreenLayer(window);
         updateTopBars();
+        settleTimer.start();
     });
-    window.maximizedChanged.connect(updateTopBars);
+    window.maximizedChanged.connect(() => {
+        updateTopBars();
+        settleTimer.start();
+    });
+    window.keepAboveChanged.connect(() => keepBelowTopBar(window));
+    window.interactiveMoveResizeFinished.connect(() => keepBelowTopBar(window));
     window.minimizedChanged.connect(updateTopBars);
     window.outputChanged.connect(updateTopBars);
     window.desktopsChanged.connect(updateTopBars);
@@ -374,6 +412,7 @@ function watchWindow(window) {
         updateTopBars();
     });
     updateFullscreenLayer(window);
+    keepBelowTopBar(window);
 }
 
 workspace.cursorPosChanged.connect(updatePointerState);

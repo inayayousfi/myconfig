@@ -1,5 +1,5 @@
-// Keeps the top bar visible unless its display shows a fullscreen window.
-// Shows the dock, and the top bar over a fullscreen window, while the pointer
+// Keeps the top bar visible unless its display shows a fullscreen or maximized
+// window. Shows the dock, and the top bar over such a window, while the pointer
 // is near their screen edge, and hides them again once the pointer and their
 // menus are gone.
 const activationDepth = 24;
@@ -7,6 +7,8 @@ const hideDelay = 400;
 const visibleMode = "windowsgobelow";
 const hiddenMode = "autohide";
 const alwaysMode = "none";
+// KWin's MaximizeFull: maximized both horizontally and vertically.
+const maximizeFull = 3;
 const states = new Map();
 const fullscreenKeepBelow = new Map();
 
@@ -250,11 +252,16 @@ function onCurrentDesktop(window, output) {
         && (window.activities.length === 0 || window.activities.includes(workspace.currentActivity));
 }
 
-function fullscreenOn(output) {
-    return workspace.windowList().some(window => window.fullScreen
+function coversOutput(window) {
+    return window.fullScreen
+        ? !isFullscreenException(window)
+        : window.normalWindow && window.maximizeMode === maximizeFull;
+}
+
+function coveredOutput(output) {
+    return workspace.windowList().some(window => coversOutput(window)
         && !window.minimized
         && !window.hidden
-        && !isFullscreenException(window)
         && window.output
         && window.output.name === output.name
         && onCurrentDesktop(window, output));
@@ -263,7 +270,7 @@ function fullscreenOn(output) {
 function updateTopBars() {
     workspace.screens.forEach(output => {
         const state = getState(output, "top");
-        const restMode = fullscreenOn(output) ? hiddenMode : alwaysMode;
+        const restMode = coveredOutput(output) ? hiddenMode : alwaysMode;
         if (state.restMode === restMode && state.currentMode !== null) {
             return;
         }
@@ -357,6 +364,7 @@ function watchWindow(window) {
         updateFullscreenLayer(window);
         updateTopBars();
     });
+    window.maximizedChanged.connect(updateTopBars);
     window.minimizedChanged.connect(updateTopBars);
     window.outputChanged.connect(updateTopBars);
     window.desktopsChanged.connect(updateTopBars);

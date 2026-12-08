@@ -72,8 +72,8 @@ The module records the panel file before the first run. Plasma keeps its panels 
 
 ## Bar behavior
 
-The top bar stays visible, and maximized windows stop below it. On a display that shows a fullscreen window, the top bar hides. The dock stays hidden until the pointer reaches the bottom edge.
+On a display that shows a fullscreen window or a window maximized in both directions, the top bar hides, and the window takes the whole height. Elsewhere the top bar stays visible. The dock stays hidden until the pointer reaches the bottom edge.
 
-The KWin script `myconfig-panels` handles this behavior. It shows a hidden bar while the pointer is near its screen edge, even over a fullscreen window, and hides it again once the pointer and the bar's menus are gone. It starts `myconfig-plasma-layout.service` when displays change, and it closes Overview after a desktop switch.
+The KWin script `myconfig-panels` handles this behavior. It shows a hidden bar while the pointer is near its screen edge, even over a fullscreen or maximized window, and hides it again once the pointer and the bar's menus are gone. It starts `myconfig-plasma-layout.service` when displays change, and it closes Overview after a desktop switch.
 
 Plasma 6.8 crashes when a panel of an unplugged display is changed, so both scripts leave those panels alone.

@@ -5191,6 +5191,103 @@ fi"#,
 }
 
 #[test]
+fn helium_keeps_the_chosen_look_apart_from_the_settings_helium_owns_and_remove_puts_it_back() {
+    let sandbox = Sandbox::new("helium");
+    system(&sandbox);
+    let io = Answers::new(None);
+    let modules: [&dyn Module; 1] = [&crate::Helium];
+    let directory = sandbox.home.join(".config/net.imput.helium/Default");
+    fs::create_dir_all(&directory).unwrap();
+    let preferences = directory.join("Preferences");
+    fs::write(
+        &preferences,
+        r#"{"session":{"window":1},"extensions":{"settings":{}},"helium":{"browser":{"zen_mode":false,"layout":0},"services":{"enabled":true}}}"#,
+    )
+    .unwrap();
+    let read = || {
+        serde_json::from_str::<serde_json::Value>(&fs::read_to_string(&preferences).unwrap())
+            .unwrap()
+    };
+
+    sandbox
+        .with(&io, |ctx| runner::install(ctx, &modules, &modules))
+        .unwrap();
+    assert!(sandbox.installed("helium-browser-bin"));
+    assert_eq!(read()["helium"]["browser"]["zen_mode"], true);
+    assert_eq!(read()["helium"]["browser"]["layout"], 2);
+    assert_eq!(read()["helium"]["browser"]["minimal_location_bar"], true);
+    assert_eq!(read()["vertical_tabs"]["uncollapsed_width"], 200);
+    assert_eq!(read()["extensions"]["theme"]["system_theme"], 2);
+    assert_eq!(read()["extensions"]["ui"]["developer_mode"], true);
+    assert_eq!(read()["extensions"]["pinned_by_default"], false);
+    // Keys beside the chosen ones stay as they are, including the ones Helium keeps.
+    assert_eq!(read()["helium"]["services"]["enabled"], true);
+    assert_eq!(read()["extensions"]["settings"], serde_json::json!({}));
+    assert_eq!(read()["session"]["window"], 1);
+    // 1Password only talks to a browser whose executable its allowlist holds.
+    assert_eq!(
+        fs::read_to_string(
+            sandbox
+                .root
+                .join("system/etc/1password/custom_allowed_browsers")
+        )
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect::<Vec<_>>(),
+        ["helium"]
+    );
+    let results = sandbox.with(&io, |ctx| runner::verify(ctx, &modules));
+    for (name, result) in results {
+        assert!(result.is_ok(), "{name}: {result:?}");
+    }
+
+    sandbox
+        .with(&io, |ctx| runner::remove(ctx, &modules, &modules, false))
+        .unwrap();
+    assert_eq!(read()["helium"]["browser"]["zen_mode"], false);
+    assert_eq!(read()["helium"]["browser"]["layout"], 0);
+    // A key that was absent is removed again, leaving the object holding it empty.
+    assert_eq!(
+        read()["helium"]["browser"]["minimal_location_bar"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        read()["download"]["prompt_for_download"],
+        serde_json::Value::Null
+    );
+    assert_eq!(read()["helium"]["services"]["enabled"], true);
+}
+
+#[test]
+fn helium_refuses_to_write_its_settings_while_it_runs() {
+    let sandbox = Sandbox::new("helium-running");
+    let io = Answers::new(None);
+    let modules: [&dyn Module; 1] = [&crate::Helium];
+    let directory = sandbox.home.join(".config/net.imput.helium");
+    fs::create_dir_all(directory.join("Default")).unwrap();
+    fs::write(directory.join("Default/Preferences"), "{}").unwrap();
+    // The lock names a process that exists, here the test itself.
+    std::os::unix::fs::symlink(
+        format!("tester-{}", std::process::id()),
+        directory.join("SingletonLock"),
+    )
+    .unwrap();
+
+    let error = sandbox
+        .with(&io, |ctx| runner::install(ctx, &modules, &modules))
+        .unwrap_err();
+    assert!(
+        format!("{error:?}").contains("Helium is running"),
+        "{error:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(directory.join("Default/Preferences")).unwrap(),
+        "{}"
+    );
+}
+
+#[test]
 fn herdr_shows_its_own_layout_keeps_herdrs_files_out_of_the_package_and_remove_restores_the_layout()
 {
     let sandbox = Sandbox::new("herdr");

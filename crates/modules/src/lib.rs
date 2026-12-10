@@ -1,7 +1,6 @@
 //! Installer modules, the trait they share, the recorded state, and the runner.
 //!
 //! `MODULES-DESIGN.md` at the repository root describes this structure.
-mod chrome;
 mod context;
 mod deploy;
 pub mod leftovers;
@@ -13,7 +12,6 @@ mod support;
 #[cfg(all(test, unix))]
 mod tests;
 
-pub use chrome::Chrome;
 pub use context::{
     Applied, Context, Event, Interaction, RunMode, ServiceScope, ServiceState, Step, Unanswered,
 };
@@ -43,6 +41,7 @@ mod flatpak;
 mod ghostty;
 mod git_config;
 mod handy;
+mod helium;
 mod herdr;
 mod hibernation;
 mod inayos_repository;
@@ -102,6 +101,7 @@ pub use flatpak::Flatpak;
 pub use ghostty::Ghostty;
 pub use git_config::GitConfig;
 pub use handy::Handy;
+pub use helium::Helium;
 pub use herdr::{Herdr, HerdrCore, HerdrCoreSource};
 pub use hibernation::Hibernation;
 pub use inayos_repository::InayosRepository;

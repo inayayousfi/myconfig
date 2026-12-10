@@ -1,5 +1,6 @@
-//! One top-level key of a JSON object file under the home directory, whose value is held
-//! as JSON text. The other keys of the file stay as they are.
+//! One key of a JSON object file under the home directory, whose value is held as JSON
+//! text. A key may name a nested key with dots, as in `helium.browser.zen_mode`. The
+//! other keys of the file stay as they are.
 use std::path::PathBuf;
 
 use serde_json::{Map, Value};
@@ -38,6 +39,11 @@ impl JsonKey<'_> {
         std::fs::write(path, serde_json::to_vec(&Value::Object(object))?)?;
         Ok(())
     }
+
+    /// The names that lead to the key, the last one holding the value.
+    fn names(&self) -> Vec<&str> {
+        self.key.split('.').collect()
+    }
 }
 
 impl Kind for JsonKey<'_> {
@@ -46,18 +52,56 @@ impl Kind for JsonKey<'_> {
     }
 
     fn read(&self, ctx: &Context) -> ModuleResult<Option<String>> {
-        Ok(self.object(ctx)?.get(self.key).map(Value::to_string))
+        let mut current = Value::Object(self.object(ctx)?);
+        for name in self.names() {
+            let Value::Object(object) = current else {
+                return Ok(None);
+            };
+            let Some(value) = object.get(name) else {
+                return Ok(None);
+            };
+            current = value.clone();
+        }
+        Ok(Some(current.to_string()))
     }
 
     fn write(&self, ctx: &Context, value: &str) -> ModuleResult {
         let mut object = self.object(ctx)?;
-        object.insert(self.key.to_owned(), serde_json::from_str(value)?);
+        let value: Value = serde_json::from_str(value)?;
+        let names = self.names();
+        let (name, parents) = names
+            .split_last()
+            .ok_or_else(|| format!("{} names no key", self.describe()))?;
+        let mut current = &mut object;
+        for parent in parents {
+            let child = current
+                .entry((*parent).to_owned())
+                .or_insert_with(|| Value::Object(Map::new()));
+            if !child.is_object() {
+                *child = Value::Object(Map::new());
+            }
+            current = child
+                .as_object_mut()
+                .expect("a JSON object was just put there");
+        }
+        current.insert((*name).to_owned(), value);
         self.save(ctx, object)
     }
 
     fn delete(&self, ctx: &Context) -> ModuleResult {
         let mut object = self.object(ctx)?;
-        if object.remove(self.key).is_some() {
+        let names = self.names();
+        let Some((name, parents)) = names.split_last() else {
+            return Ok(());
+        };
+        let mut current = &mut object;
+        for parent in parents {
+            match current.get_mut(*parent) {
+                Some(Value::Object(child)) => current = child,
+                _ => return Ok(()),
+            }
+        }
+        if current.remove(*name).is_some() {
             self.save(ctx, object)?;
         }
         Ok(())

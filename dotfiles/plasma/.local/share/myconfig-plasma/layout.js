@@ -7,18 +7,20 @@ const ensureOverview = typeof myconfigEnsureOverview === "undefined" ? false : m
 
 const overviewLauncher = "applications:myconfig-overview.desktop";
 const herdrLauncher = "applications:herdr-app.desktop";
-// A rebuilt dock drops these pins and shows Herdr in place of the first one.
+const heliumLauncher = "applications:helium.desktop";
+// Every dock drops these pins, and the pin beside each takes its place.
 const replacedLaunchers = [
-    "applications:t3code.desktop",
-    "applications:vscodium.desktop",
-    "applications:com.mitchellh.ghostty.desktop",
+    ["applications:t3code.desktop", herdrLauncher],
+    ["applications:vscodium.desktop", herdrLauncher],
+    ["applications:com.mitchellh.ghostty.desktop", herdrLauncher],
+    ["applications:google-chrome.desktop", heliumLauncher],
 ];
 // A new dock starts with these pins. The task widget shows a blank icon for a
 // pin whose application is not installed, so each one needs a module that
 // installs it.
 const defaultLaunchers = [
     overviewLauncher,
-    "applications:google-chrome.desktop",
+    heliumLauncher,
     herdrLauncher,
 ];
 // Every dock drops the pins of these applications, which the profile no longer
@@ -86,14 +88,21 @@ if (missingWidgetTypes.length > 0) {
         return launchers.includes(overviewLauncher) ? launchers : [overviewLauncher].concat(launchers);
     }
 
-    function withHerdr(launchers) {
-        const first = launchers.findIndex(launcher => replacedLaunchers.includes(launcher));
-        const kept = launchers.filter(launcher => !replacedLaunchers.includes(launcher));
-        if (first < 0 || kept.includes(herdrLauncher)) {
-            return kept;
-        }
-        const before = launchers.slice(0, first).filter(launcher => !replacedLaunchers.includes(launcher)).length;
-        return kept.slice(0, before).concat([herdrLauncher], kept.slice(before));
+    function withReplacements(launchers) {
+        const kept = [];
+        launchers.forEach(launcher => {
+            const replaced = replacedLaunchers.find(pair => pair[0] === launcher);
+            if (!replaced) {
+                kept.push(launcher);
+                return;
+            }
+            // The pin that replaces it keeps its place, once.
+            if (kept.includes(replaced[1]) || launchers.includes(replaced[1])) {
+                return;
+            }
+            kept.push(replaced[1]);
+        });
+        return kept;
     }
 
     function configureTasks(tasks, launchers) {
@@ -211,13 +220,13 @@ if (missingWidgetTypes.length > 0) {
             if (!dock) {
                 dock = new Panel();
                 created.push(dock);
-                tasks = fillDock(dock, oldLaunchers.has(screen) ? withOverview(withHerdr(oldLaunchers.get(screen))) : defaultLaunchers);
+                tasks = fillDock(dock, oldLaunchers.has(screen) ? withOverview(withReplacements(oldLaunchers.get(screen))) : defaultLaunchers);
             } else if (!hasWidgets(dock, dockWidgetTypes)) {
                 tasks = fillDock(dock, launchersOf(dock));
             } else {
                 tasks = tasksOf(dock);
             }
-            const launchers = launchersIn(tasks).filter(launcher => !retiredLaunchers.includes(launcher));
+            const launchers = withReplacements(launchersIn(tasks)).filter(launcher => !retiredLaunchers.includes(launcher));
             configureTasks(tasks, ensureOverview ? withOverview(launchers) : launchers);
             configureDock(dock, screen);
         }

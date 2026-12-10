@@ -167,6 +167,7 @@ pub enum Package {
     HerdrCore,
     HerdrApp,
     GoogleChrome,
+    HeliumBrowser,
     Bootvine,
     CachyosKdeSettings,
     CharWhite,
@@ -631,6 +632,10 @@ pub const PACKAGE_NAMES: &[((Package, Platform), &str)] = &[
     ((Package::HerdrCore, Platform::Aur), "herdr-core-bin"),
     ((Package::HerdrApp, Platform::Aur), "herdr-app-bin"),
     ((Package::GoogleChrome, Platform::Aur), "google-chrome"),
+    (
+        (Package::HeliumBrowser, Platform::Aur),
+        "helium-browser-bin",
+    ),
     ((Package::Bootvine, Platform::Pacman), "bootvine"),
     (
         (Package::CachyosKdeSettings, Platform::Pacman),

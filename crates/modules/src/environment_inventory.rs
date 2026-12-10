@@ -20,7 +20,7 @@ const INVENTORY_END: &str =
 const CACHYOS_INVENTORY: &[&str] = &[
     "- **Editor**: Neovim 0.12 is `EDITOR`, with the Black & Pink config.\n",
     "- **Terminal workspace**: the Herdr app (AUR `herdr-app-bin`) on herdr-core (`hc`), the background server that keeps terminals and agents running. `hc ls`, `hc attach` and `hc read` list, join and read them; the `herdr` agent skill teaches agents to use it. Its Lilas look lives in the `blacknpink` layout and the `lilas` theme under `~/.config/herdr-app`, with telemetry off. Each Herdr shell sends right-clicks to mouse-using programs; Shift+right-click opens Herdr's menu.\n",
-    "- **Browser**: Google Chrome from the AUR.\n",
+    "- **Browser**: Helium from the AUR, whose zen layout, vertical tabs and home button the `helium` module keeps in its settings; close Helium before installing them.\n",
     "- **Math and documents**: TeX Live, Pandoc to turn Markdown into LaTeX and PDF, the SymPy calculator with NumPy and matplotlib (`math` opens it), `qalc` with gnuplot for plots, Lean through elan (`elan`, `lean`, `lake`), and Okular as the default PDF viewer. In Markdown and LaTeX files, Neovim shows formulas as images and puts its math keys behind `M`.\n",
     "- **On-screen keyboard**: Axidev OSK with desktop and login-screen startup.\n",
     "- **Keyboard remapping**: Kanata keyboard remapping with a KDE tray profile selector.\n",
@@ -55,7 +55,7 @@ const CLAIMS: [(&str, &str); 15] = [
     ("neovim", "Neovim 0.12"),
     ("herdr-core", "herdr-core (`hc`)"),
     ("herdr", "the Herdr app"),
-    ("chrome", "Google Chrome from the AUR"),
+    ("helium", "Helium from the AUR"),
     ("math", "Pandoc to turn Markdown into LaTeX and PDF"),
     ("printing", "CUPS print server"),
     ("axidev-osk", "Axidev OSK"),

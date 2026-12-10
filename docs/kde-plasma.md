@@ -76,6 +76,6 @@ On a display that shows a fullscreen window or a window maximized in both direct
 
 The top bar reserves no space on the screen: windows go below it, so switching desktops never resizes them. A window that would sit under the bar moves down just below it when it opens, when it is dropped there, and when it leaves the maximized, fullscreen or Keep Above state. Windows set to Keep Above are left where they are and show over the bar, so a picture-in-picture window can sit in a top corner.
 
-The KWin script `myconfig-panels` handles this behavior. It shows a hidden bar while the pointer is near its screen edge, even over a fullscreen or maximized window, and hides it again once the pointer and the bar's menus are gone. It starts `myconfig-plasma-layout.service` when displays change, and it closes Overview after a desktop switch.
+The KWin script `myconfig-panels` handles this behavior. It shows a hidden bar while the pointer is at its screen edge, within two pixels, so a click in the last pixels of a fullscreen window still reaches the window, and hides it again once the pointer and the bar's menus are gone. It starts `myconfig-plasma-layout.service` when displays change, and it closes Overview after a desktop switch.
 
 Plasma 6.8 crashes when a panel of an unplugged display is changed, so both scripts leave those panels alone.

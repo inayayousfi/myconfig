@@ -5,7 +5,9 @@
 // The top bar reserves no space: windows go below it. A window that is not kept
 // above is moved down from under the bar when it opens, is dropped there, or
 // leaves the maximized, fullscreen or kept-above state.
-const activationDepth = 24;
+// How close to their screen edge the pointer reveals a bar hidden behind a
+// fullscreen window. Two pixels, so a click at the edge still reaches the window.
+const activationDepth = 2;
 const hideDelay = 400;
 // The height that layout.js gives the top bar.
 const topBarHeight = 32;

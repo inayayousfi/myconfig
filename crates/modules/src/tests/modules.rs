@@ -3166,6 +3166,10 @@ fn helium_keeps_the_chosen_look_apart_from_the_settings_helium_owns_and_remove_p
     assert_eq!(read()["extensions"]["theme"]["system_theme"], 2);
     assert_eq!(read()["extensions"]["ui"]["developer_mode"], true);
     assert_eq!(read()["extensions"]["pinned_by_default"], false);
+    assert_eq!(read()["helium"]["browser"]["vertical_right_aligned"], false);
+    assert_eq!(read()["browser"]["custom_chrome_frame"], true);
+    assert_eq!(read()["session"]["restore_on_startup"], 1);
+    assert_eq!(read()["enable_do_not_track"], true);
     // Keys beside the chosen ones stay as they are, including the ones Helium keeps.
     assert_eq!(read()["helium"]["services"]["enabled"], true);
     assert_eq!(read()["extensions"]["settings"], serde_json::json!({}));

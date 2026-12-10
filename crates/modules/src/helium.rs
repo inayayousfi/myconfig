@@ -33,19 +33,29 @@ helium\n";
 
 /// The look and behaviour chosen in Helium's own settings, as Helium stores them.
 const CHOSEN: &[(&str, &str)] = &[
-    // The zen layout: the tabs move to a sidebar on the right, and the location bar
+    // The zen layout: the tabs move to a sidebar on the left, and the location bar
     // floats over the page.
     ("helium.browser.zen_mode", "true"),
     ("helium.browser.layout", "2"),
     ("helium.browser.centered_location_bar", "true"),
     ("helium.browser.minimal_location_bar", "true"),
-    ("helium.browser.vertical_right_aligned", "true"),
+    ("helium.browser.vertical_right_aligned", "false"),
     ("helium.browser.zen_mode_top_chrome_pinned", "true"),
+    ("helium.browser.new_tab_next_to_active", "true"),
+    ("helium.browser.rounded_frame", "false"),
+    // Helium draws its own window frame rather than the system one.
+    ("browser.custom_chrome_frame", "true"),
     ("vertical_tabs.expand_on_hover", "true"),
     ("vertical_tabs.uncollapsed_width", "200"),
     // The home button, and the question of where a download goes.
     ("browser.show_home_button", "true"),
     ("download.prompt_for_download", "true"),
+    // The previous session comes back at each start, with the pages of the last
+    // window. Chromium's own choice is an empty start page.
+    ("session.restore_on_startup", "1"),
+    // The privacy signals sent to every site.
+    ("enable_do_not_track", "true"),
+    ("helium.global_privacy_control", "true"),
     // Colours from the Qt theme, which on this desktop is the Lilas scheme. Helium
     // stops Chromium from choosing a system theme by itself, so the value stays.
     ("extensions.theme.system_theme", "2"),

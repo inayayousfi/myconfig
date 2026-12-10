@@ -8,9 +8,13 @@ Helium does not have a configuration file that can be stowed. Its settings are o
 
 The keys the module holds:
 
-- `helium.browser.zen_mode`, `layout`, `centered_location_bar`, `minimal_location_bar`, `vertical_right_aligned` and `zen_mode_top_chrome_pinned`: the zen layout, with the tabs in a sidebar on the right and the location bar floating over the page.
+- `helium.browser.zen_mode`, `layout`, `centered_location_bar`, `minimal_location_bar`, `vertical_right_aligned` and `zen_mode_top_chrome_pinned`: the zen layout, with the tabs in a sidebar on the left and the location bar floating over the page.
+- `helium.browser.new_tab_next_to_active` and `rounded_frame`: a new tab opens beside the current one, and the page has no rounded corners.
+- `browser.custom_chrome_frame`: Helium draws its own window frame instead of the system one.
 - `vertical_tabs.expand_on_hover` and `vertical_tabs.uncollapsed_width`: the sidebar, shown at 200 pixels.
 - `browser.show_home_button` and `download.prompt_for_download`.
+- `session.restore_on_startup`, `1`: the previous session comes back at each start.
+- `enable_do_not_track` and `helium.global_privacy_control`: both privacy signals are sent.
 - `extensions.theme.system_theme`, `2`: the colours of the Qt theme, which on this desktop is the Lilas scheme. Chromium's own choice of a system theme is `0`, and Helium stops Chromium from taking it from the desktop, so `2` stays.
 - `extensions.ui.developer_mode` and `extensions.pinned_by_default`: the extensions page keeps its developer mode on, and a newly installed extension does not appear on the toolbar by itself, which Helium does by default.
 

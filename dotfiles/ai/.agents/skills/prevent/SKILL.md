@@ -1,6 +1,6 @@
 ---
 name: prevent
-description: Use when I correct you, repeat myself, or show that something went wrong or slowed us down for no reason; when the same mistake shows up a second time, in the work or in how an agent behaved; when I ask, in any words, how we could have done better or lost less time; and at the end of a long session, to look back at what got in the way.
+description: Load when the same mistake comes back, in the work or in how an agent behaves; when I ask how we could have done better or lost less time; at the end of a long session; and when I move to a newer model.
 ---
 
 # prevent

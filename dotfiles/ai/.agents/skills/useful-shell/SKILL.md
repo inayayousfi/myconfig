@@ -23,6 +23,12 @@ A loop on a condition, such as a line appearing in a log or a count reaching a v
 
 To test a wait, name the two things that end it: the event you wait for, and the time limit. If you cannot name both, add the missing one before you start it.
 
+## A command that outlives its time is looked at
+
+A command meant to be short can hang too, for example git waiting on a lock, and a hung command gives no result while it keeps holding memory and processors. So put a time limit on a short command as well, for example `timeout 60 git status`. When your tool moves a command to the background because it outlived the time it was given, you did not mean to run it there: read its output at once, then either wait for it on purpose, with the two ends a wait needs, or find why it hangs and stop it.
+
+To test it, before ending a step, list the background tasks you started that still run, and name for each the result you are waiting for. Stop every one you cannot name a result for.
+
 ## Name a process so the search cannot find itself
 
 Find a process by the ID you kept, or by a pattern that cannot match the search itself, so that a command does not wait on or stop the shell that runs it. A search over command lines, such as `pgrep -f` or `pkill -f`, also sees the command line of the shell that runs the search, so a loop can wait on itself and a `pkill` can kill your own SSH command. When you kept no ID, match the exact program name with `pgrep -x`, or write the pattern so that its own text does not match it, for example `pgrep -f '[w]pt noise'`. Before a `pkill`, run `pgrep -a` with the same options and pattern, and read what it would stop.

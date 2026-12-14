@@ -1,6 +1,6 @@
 ---
 name: organic
-description: ALWAYS use this skill when writing or rewriting text that should sound human, or when another skill requires a human-writing pass.
+description: Load before writing or rewriting a text that people will read and must not take for machine-made, whoever it comes from, and when a text reads as machine-made.
 ---
 
 # Organic

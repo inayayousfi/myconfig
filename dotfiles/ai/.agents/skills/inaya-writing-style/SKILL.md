@@ -1,6 +1,6 @@
 ---
 name: inaya-writing-style
-description: Use before writing, rewriting or translating any text made of sentences that I will sign or keep, for example a blog post, an article, a page of documentation, a skill or a message. Also use it when judging such a text, and when I refuse a sentence you wrote. It holds my own writing style, which is how I build a text, what I keep in it and how I say each sentence.
+description: Load before writing, rewriting or translating a text made of sentences that I will sign or keep, for example a blog post, an article, a page of documentation, a skill or a message; when judging such a text; and when I refuse one of its sentences.
 ---
 
 # inaya-writing-style

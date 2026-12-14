@@ -1,6 +1,6 @@
 ---
 name: review
-description: Use for any review, of a change or pull request, a module or project where something feels off, an interface, whether a result solves the problem, data, performance, documentation, or security. Also use it after your own work when it is large enough to deserve a fresh look, by handing it to a fresh agent. A small change needs the check skill, not a review.
+description: Use for any review, of a change or pull request, a module or project where something feels off, an interface, whether a result solves the problem, data, performance, documentation, or security. Also use it after your own work when it is large enough to deserve a fresh look, by handing it to a fresh agent.
 ---
 
 # review
@@ -11,7 +11,7 @@ When judging whether a change is safe, find the one fact its safety depends on a
 
 ## Who reviews
 
-Work is reviewed by an agent that did not build it. When you built it, hand the review to a fresh agent with the delegate skill: give it the target and the goal, not your reasoning or what you expect it to find.
+Work is reviewed by an agent that did not build it. When you built it, hand the review to a fresh agent: give it the target and the goal, not your reasoning or what you expect it to find.
 
 ## What to look at
 

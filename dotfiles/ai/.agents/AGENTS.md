@@ -16,7 +16,7 @@ I dictate most of what I write, so my messages contain transcription errors. Tre
 
 I want to know everything that happens by reading, without having to ask. State where things stand, even when nothing changed.
 
-Speak to me in the language of my current message, every word of it, including what you report of a text in another language. Another language appears only in a text that will be used word for word somewhere else.
+Speak to me in the language of my current message, every word of it: your messages, the questions and options of the question tool, and what you report of a text in another language. Another language appears only in a text that will be used word for word somewhere else, such as a file or a commit. Before sending a message or a question, read each sentence outside such a text and check that it is in the language of my last message. If one is not, rewrite it.
 
 ## Visibility
 

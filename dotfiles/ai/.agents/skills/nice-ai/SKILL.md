@@ -23,6 +23,10 @@ Give a skill one job, and its description the moments of that job only. A descri
 
 Promise nothing the body does not hold, and leave out no moment the body covers.
 
+The description holds the moments that call for the skill and nothing else. What the skill does or holds stays in its body, which the agent reads once the skill is loaded. A moment when the skill must not load has no place either, because needing one means the moments that call for it are drawn too wide, so draw them again.
+
+To test a description, take each part of it and ask whether it names a moment when the skill is needed. If it does not, remove it.
+
 ## The body
 
 Check every sentence against what I actually want. A plausible sentence that says something else changes how every reader acts.

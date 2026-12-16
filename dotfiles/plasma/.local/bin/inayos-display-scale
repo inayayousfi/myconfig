@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+
+# Sets the scale of every connected display to the one KWin would choose for a
+# display it has never seen, times the user's preference. KWin cannot know how far
+# the user sits, so its function OutputConfigurationStore::chooseScale assumes a
+# target density for each kind of display. This script copies that function, from
+# https://invent.kde.org/plasma/kwin/-/blob/master/src/outputconfigurationstore.cpp,
+# and multiplies its estimate by the preference before rounding. A display that
+# reports no physical size keeps its scale.
+# Exits 75 when KDE Plasma's display configuration cannot be read.
+
+set -euo pipefail
+
+# The user's only setting: how much larger than KWin's estimate everything should
+# be. 1.10 matches the 125 % that the user chose by eye on a 141 pixels per inch
+# laptop panel and on a 109 pixels per inch desktop display.
+preference=1.10
+
+command -v kscreen-doctor >/dev/null 2>&1 || exit 75
+command -v jq >/dev/null 2>&1 || {
+    printf 'jq is required to read the display configuration\n' >&2
+    exit 1
+}
+config="$(kscreen-doctor -j 2>/dev/null)" || exit 75
+# KWin tells laptops, tablets and phones apart for a built-in panel.
+chassis="$(hostnamectl chassis 2>/dev/null || true)"
+
+jq -r --argjson preference "$preference" --arg chassis "$chassis" '
+    # libkscreen reports a built-in panel as output type 7.
+    def target_and_minimum:
+        if .type == 7 then
+            if $chassis == "handset" or $chassis == "watch" then [135, 360]
+            elif $chassis == "tablet" then [130, 720]
+            else [125, 800] end
+        elif .sizeMM.height > 500 then [30.5, 800]
+        else [96, 800] end;
+    def axis($pixels; $millimetres; $target; $minimum):
+        ([[$pixels / $minimum, 1] | max, 3] | min) as $maximum
+        | [[$pixels / ($millimetres / 25.4) / $target * $preference, 1] | max, $maximum] | min;
+    def rounded:
+        ((. * 100 / 5 | round) * 5 / 100) as $scale
+        | if $scale < 1.20 then 1
+          elif (($scale | round) - $scale | fabs) < 0.06 then ($scale | round)
+          else $scale end;
+    .outputs[]
+    | select(.connected and .enabled)
+    | select((.sizeMM.width // 0) >= 3 and (.sizeMM.height // 0) >= 3)
+    | target_and_minimum as [$target, $minimum]
+    | ([axis(.size.width; .sizeMM.width; $target; $minimum),
+        axis(.size.height; .sizeMM.height; $target; $minimum)] | min | rounded) as $scale
+    | "\(.name) \(.scale) \($scale)"
+' <<<"$config" | while read -r name current scale; do
+    if [ "$(jq -n --argjson a "$current" --argjson b "$scale" '($a - $b) | fabs < 0.01')" = true ]; then
+        printf '%s: scale %s kept\n' "$name" "$scale"
+        continue
+    fi
+    kscreen-doctor "output.$name.scale.$scale" >/dev/null
+    printf '%s: scale %s instead of %s\n' "$name" "$scale" "$current"
+done

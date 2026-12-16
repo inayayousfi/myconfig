@@ -179,7 +179,12 @@ if (missingWidgetTypes.length > 0) {
         panel.alignment = "left";
         panel.lengthMode = "fill";
         panel.height = 32;
-        panel.hiding = "none";
+        // The KWin script inayos-panels switches the bar between these two
+        // modes and does not learn about a run of this script, so a bar it
+        // hid keeps hiding. The bar never reserves space.
+        if (panel.hiding !== "autohide") {
+            panel.hiding = "windowsgobelow";
+        }
         panel.floating = false;
         panel.opacity = "translucent";
         markPanel(panel, "top", screen);

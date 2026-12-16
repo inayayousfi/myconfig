@@ -1,7 +1,7 @@
 // Keeps the top bar visible unless its display shows a fullscreen or maximized
 // window. Shows the dock, and the top bar over such a window, while the pointer
 // is near their screen edge, and hides them again once the pointer and their
-// menus are gone.
+// menus are gone. Scales each display from its density when displays change.
 // The top bar reserves no space: windows go below it. A window that is not kept
 // above is moved down from under the bar when it opens, is dropped there, or
 // leaves the maximized, fullscreen or kept-above state.
@@ -302,15 +302,21 @@ const resyncTimer = newTimer(3000, () => {
     });
 });
 
-function startLayoutUnit() {
+function startUnit(unit) {
     callDBus(
         "org.freedesktop.systemd1",
         "/org/freedesktop/systemd1",
         "org.freedesktop.systemd1.Manager",
         "StartUnit",
-        "inayos-plasma-layout.service",
+        unit,
         "replace",
     );
+}
+
+// The scale goes first, so the layout sees each display at its final size.
+function startLayoutUnit() {
+    startUnit("inayos-display-scale.service");
+    startUnit("inayos-plasma-layout.service");
 }
 
 // A display change runs the layout now and once more after the displays settle.

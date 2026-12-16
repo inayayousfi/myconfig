@@ -39,9 +39,9 @@ const UNFOLDED: [&str; 20] = [
     ".config/herdr-app/layouts",
     ".config/herdr-app/themes",
     ".config/herdr-app/mods",
-    ".config/herdr-app/mods/blacknpink-buttons",
-    ".config/herdr-app/mods/blacknpink-drawer",
-    ".config/herdr-app/mods/blacknpink-tabs",
+    ".config/herdr-app/mods/inayos-buttons",
+    ".config/herdr-app/mods/inayos-drawer",
+    ".config/herdr-app/mods/inayos-tabs",
     ".config/herdr-app/mods/leader",
 ];
 

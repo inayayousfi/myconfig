@@ -8,17 +8,17 @@
       "children": [],
       "background": "chrome",
       "size": {
-        "px": 56
+        "px": 62
       },
-      "min": 56,
-      "max": 56,
+      "min": 62,
+      "max": 62,
       "window_drag": true
     },
     {
       "id": "actions",
       "type": "block",
       "content": {
-        "mod": "blacknpink-buttons"
+        "mod": "myconfig-buttons"
       },
       "size": {
         "px": 48
@@ -40,7 +40,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "blacknpink-tabs"
+            "mod": "myconfig-tabs"
           },
           "size": {
             "px": 42
@@ -145,11 +145,11 @@
     {
       "id": "drawer",
       "content": {
-        "mod": "blacknpink-drawer"
+        "mod": "myconfig-drawer"
       },
       "edge": "left",
       "align": "start",
-      "peek": 40
+      "peek": 46
     }
   ]
 }

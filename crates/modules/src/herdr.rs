@@ -20,7 +20,7 @@ pub enum HerdrCoreSource {
     Release,
 }
 
-/// The desktop app with its Lilas look, shown in the `blacknpink` layout.
+/// The desktop app with its Lilas look, shown in the `myconfig` layout.
 pub struct Herdr;
 
 impl HerdrCore {
@@ -58,7 +58,7 @@ fn shown_layout() -> Setting {
     }
 }
 
-const LAYOUT: &str = "\"blacknpink\"";
+const LAYOUT: &str = "\"myconfig\"";
 
 impl Module for HerdrCore {
     fn name(&self) -> &'static str {

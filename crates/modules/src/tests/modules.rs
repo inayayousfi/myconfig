@@ -539,9 +539,9 @@ fn folders_that_programs_write_into_stay_real_folders() {
         ("herdr", ".config/herdr-app/layouts"),
         ("herdr", ".config/herdr-app/themes"),
         ("herdr", ".config/herdr-app/mods"),
-        ("herdr", ".config/herdr-app/mods/blacknpink-buttons"),
-        ("herdr", ".config/herdr-app/mods/blacknpink-drawer"),
-        ("herdr", ".config/herdr-app/mods/blacknpink-tabs"),
+        ("herdr", ".config/herdr-app/mods/myconfig-buttons"),
+        ("herdr", ".config/herdr-app/mods/myconfig-drawer"),
+        ("herdr", ".config/herdr-app/mods/myconfig-tabs"),
         ("ai", ".fx"),
         ("ai", ".config/opencode"),
     ] {
@@ -3259,13 +3259,13 @@ fn herdr_shows_its_own_layout_keeps_herdrs_files_out_of_the_package_and_remove_r
         .unwrap();
     assert!(sandbox.installed("herdr-core-bin"));
     assert!(sandbox.installed("herdr-app-bin"));
-    assert_eq!(read_shared()["layout"], "blacknpink");
+    assert_eq!(read_shared()["layout"], "myconfig");
     assert_eq!(read_shared()["sidebar.width"], 268);
     // Herdr writes its shipped layouts beside ours at every start.
     let layouts = home.join("layouts");
     assert!(!fs::symlink_metadata(&layouts).unwrap().is_symlink());
     assert!(
-        fs::symlink_metadata(layouts.join("blacknpink.json"))
+        fs::symlink_metadata(layouts.join("myconfig.json"))
             .unwrap()
             .is_symlink()
     );

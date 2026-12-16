@@ -539,9 +539,7 @@ fn folders_that_programs_write_into_stay_real_folders() {
         ("herdr", ".config/herdr-app/layouts"),
         ("herdr", ".config/herdr-app/themes"),
         ("herdr", ".config/herdr-app/mods"),
-        ("herdr", ".config/herdr-app/mods/myconfig-buttons"),
-        ("herdr", ".config/herdr-app/mods/myconfig-drawer"),
-        ("herdr", ".config/herdr-app/mods/myconfig-tabs"),
+        ("herdr", ".config/herdr-app/mods/myconfig-explorer"),
         ("ai", ".fx"),
         ("ai", ".config/opencode"),
     ] {

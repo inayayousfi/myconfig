@@ -341,9 +341,7 @@ fn folders_that_programs_write_into_stay_real_folders() {
         ("herdr", ".config/herdr-app/layouts"),
         ("herdr", ".config/herdr-app/themes"),
         ("herdr", ".config/herdr-app/mods"),
-        ("herdr", ".config/herdr-app/mods/inayos-buttons"),
-        ("herdr", ".config/herdr-app/mods/inayos-drawer"),
-        ("herdr", ".config/herdr-app/mods/inayos-tabs"),
+        ("herdr", ".config/herdr-app/mods/inayos-explorer"),
         ("ai", ".fx"),
         ("ai", ".config/opencode"),
     ] {

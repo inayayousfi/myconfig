@@ -1,52 +1,50 @@
 {
   "id": "root",
-  "type": "row",
+  "type": "column",
   "children": [
     {
-      "id": "edge",
+      "id": "drag-top",
       "type": "column",
       "children": [],
-      "background": "chrome",
       "size": {
-        "px": 62
+        "px": 8
       },
-      "min": 62,
-      "max": 62,
+      "min": 8,
+      "max": 8,
       "window_drag": true
     },
     {
-      "id": "actions",
-      "type": "block",
-      "content": {
-        "mod": "inayos-buttons"
-      },
-      "size": {
-        "px": 48
-      },
-      "min": 48,
-      "max": 48,
-      "window_drag": true,
-      "padding": [
-        12,
-        3
-      ],
-      "background": "chrome"
-    },
-    {
-      "id": "work",
-      "type": "column",
+      "id": "middle",
+      "type": "row",
       "children": [
         {
-          "id": "tabs",
+          "id": "edge",
           "type": "block",
           "content": {
-            "mod": "inayos-tabs"
+            "mod": "inayos-explorer"
           },
           "size": {
-            "px": 42
+            "px": 10
           },
-          "window_drag": true,
-          "background": "chrome"
+          "min": 10,
+          "max": 10
+        },
+        {
+          "id": "explorer",
+          "type": "block",
+          "content": {
+            "mod": "inayos-explorer",
+            "props": {
+              "explorer": true
+            }
+          },
+          "size": {
+            "px": 316
+          },
+          "min": 316,
+          "max": 316,
+          "hidden": true,
+          "window_drag": true
         },
         {
           "id": "work-body",
@@ -91,14 +89,6 @@
               "content": {
                 "tab": "active",
                 "pane": {
-                  "header": {
-                    "content": {
-                      "mod": "pane"
-                    },
-                    "reveal": "always",
-                    "height": 30,
-                    "position": "top"
-                  },
                   "background": "background",
                   "border": {
                     "width": 1,
@@ -115,11 +105,24 @@
               }
             }
           ],
-          "padding": 8,
+          "padding": [
+            0,
+            8
+          ],
           "gap": 8
         }
-      ],
-      "resizable": false
+      ]
+    },
+    {
+      "id": "drag-bottom",
+      "type": "column",
+      "children": [],
+      "size": {
+        "px": 8
+      },
+      "min": 8,
+      "max": 8,
+      "window_drag": true
     }
   ],
   "background": "canvas",
@@ -140,16 +143,5 @@
     "canvas": "#241c33d9",
     "background": "#00000000",
     "chrome": "#4a3a6840"
-  },
-  "floating": [
-    {
-      "id": "drawer",
-      "content": {
-        "mod": "inayos-drawer"
-      },
-      "edge": "left",
-      "align": "start",
-      "peek": 46
-    }
-  ]
+  }
 }

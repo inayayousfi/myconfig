@@ -31,6 +31,8 @@ const PACKAGES: &[Package] = &[
     Package::SevenZip,
     Package::SmartVideoWallpaper,
     Package::Qt6MultimediaFfmpeg,
+    // The display scale script reads the display configuration with it.
+    Package::Jq,
 ];
 /// The Plasma desktop, package by package: what `plasma-meta` holds, without the
 /// browser integration, and with the disk health monitor, the crash reporter and the
@@ -100,6 +102,12 @@ const CURSOR_SIZE: &str = "32";
 const CURSOR_FOLDER: &str = "/usr/share/icons";
 const LIBINPUT_PLUGINS: &str = "/etc/libinput/plugins";
 const LAYOUT_SERVICE: &str = "myconfig-plasma-layout.service";
+/// Scales every display from its pixel density at login; the KWin script `myconfig-panels`
+/// runs it again when displays change.
+const SCALE_SERVICE: &str = "myconfig-display-scale.service";
+const SCALE_COMMAND: &str = ".local/bin/myconfig-display-scale";
+/// KWin keeps each display's scale in this file.
+const OUTPUT_CONFIG: &str = ".config/kwinoutputconfig.json";
 const WINDOW_RULE: &str = "myconfig-picture-in-picture";
 
 const LAYOUT_COMMAND: &str = ".local/bin/myconfig-plasma-layout";
@@ -454,6 +462,12 @@ fn require_default_fonts(ctx: &Context) -> ModuleResult {
             return Err(format!("{kind} resolves to {resolved} instead of {family}").into());
         }
     }
+    // fontconfig numbers the red, green, blue stripe order 1.
+    let rgba_format = "%{rgba}";
+    let rgba = ctx.read(cmd!(ctx.shell, "fc-match -f {rgba_format} sans-serif"))?;
+    if rgba != "1" {
+        return Err(format!("fonts use rgba {rgba} instead of subpixel rgb (1)").into());
+    }
     Ok(())
 }
 
@@ -547,6 +561,7 @@ impl Module for KdePlasma {
         ctx.deploy_config("plasma")?;
         let home = ctx.home;
         require_executable(&home.join(LAYOUT_COMMAND))?;
+        require_executable(&home.join(SCALE_COMMAND))?;
         require_file(&home.join(PANEL_SCRIPT))?;
 
         for (path, contents) in libinput_plugins() {
@@ -598,6 +613,18 @@ impl Module for KdePlasma {
             runtime: runtime.to_string_lossy().into_owned(),
         })?;
         ctx.record_path(&crate::state::state_directory(home).join("plasma-layout-version"))?;
+        // The scale script changes the scales that KWin keeps in its display file.
+        ctx.record_path(&home.join(OUTPUT_CONFIG))?;
+        ctx.enable_service(SCALE_SERVICE, ServiceScope::User)?;
+        let scale = home.join(SCALE_COMMAND);
+        match ctx.run_status(cmd!(sh, "{scale}"))? {
+            Some(0) => ctx.note("Scaled every display from its pixel density"),
+            // The scale script exits with 75 when the display configuration is unreadable.
+            Some(75) => ctx.note(
+                "The display configuration is unreadable; the displays will scale at the next KDE Plasma login",
+            ),
+            code => return Err(format!("display scale failed with exit code {code:?}").into()),
+        }
         // Undone before the panels, so the layout service cannot replace the restored
         // panels.
         ctx.enable_service(LAYOUT_SERVICE, ServiceScope::User)?;
@@ -675,6 +702,11 @@ impl Module for KdePlasma {
         ctx.run(cmd!(
             ctx.shell,
             "systemctl --user --quiet is-enabled {LAYOUT_SERVICE}"
+        ))?;
+        require_executable(&ctx.home.join(SCALE_COMMAND))?;
+        ctx.run(cmd!(
+            ctx.shell,
+            "systemctl --user --quiet is-enabled {SCALE_SERVICE}"
         ))
     }
 

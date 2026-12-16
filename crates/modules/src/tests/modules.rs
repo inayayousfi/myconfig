@@ -1402,13 +1402,16 @@ printf '%s' "$theme" > "$MYCONFIG_TEST_ROOT/kde/kcminputrc/Mouse/cursorTheme""#,
     );
     sandbox.fake(
         "fc-match",
-        r#"case "$3" in
+        r#"[ "$2" = '%{rgba}' ] && { printf 1; exit; }
+case "$3" in
     sans-serif) printf 'IBM Plex Sans' ;;
     serif) printf 'IBM Plex Serif' ;;
     monospace) printf 'BlexMono Nerd Font Mono' ;;
 esac"#,
     );
     sandbox.fake("qdbus6", "exit 1");
+    // The real program would change the scale of the live displays.
+    sandbox.fake("kscreen-doctor", "exit 1");
     let runtime = sandbox.root.join("runtime");
     fs::create_dir_all(&runtime).unwrap();
     sandbox.shell.set_var("XDG_RUNTIME_DIR", runtime);
@@ -1654,6 +1657,11 @@ esac"#,
         &sandbox,
         ServiceScope::User,
         "myconfig-plasma-layout.service"
+    ));
+    assert!(enabled(
+        &sandbox,
+        ServiceScope::User,
+        "myconfig-display-scale.service"
     ));
 
     // The layout script rewrote the panels of the running Plasma shell, which writes the

@@ -41,3 +41,6 @@ dotfiles/zsh/** text=auto eol=lf
 *.ico binary
 *.zip binary
 *.mp4 binary
+
+# Test fixtures compare exact bytes, so they keep LF on every platform
+crates/typed-fs-rs/tests/fixtures/** text=auto eol=lf

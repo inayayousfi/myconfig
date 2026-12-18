@@ -120,6 +120,11 @@ fn entry_name(node: &Node) -> &str {
     }
 }
 
+/// Writes a path with `/` between its parts on every platform.
+fn forward_slashes(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
 /// Gives each entry its field, or fails when two entries would get the same one.
 fn entry_fields(children: &[Node], relative_path: &Path) -> Result<Vec<syn::Ident>, String> {
     let mut owners = HashMap::new();
@@ -130,8 +135,8 @@ fn entry_fields(children: &[Node], relative_path: &Path) -> Result<Vec<syn::Iden
         if let Some(other) = owners.insert(field.to_string(), name) {
             return Err(format!(
                 "{:?} and {:?} would both become the field `{field}`; rename one of them",
-                relative_path.join(other),
-                relative_path.join(name),
+                forward_slashes(&relative_path.join(other)),
+                forward_slashes(&relative_path.join(name)),
             ));
         }
         fields.push(field);

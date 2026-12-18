@@ -1,5 +1,8 @@
 (defcfg
   process-unmapped-keys yes
+  ;; KWin keeps a key down until every keyboard holding it lets go. Through
+  ;; Kanata, ydotool would share one keyboard with the user and release their keys.
+  linux-dev-names-exclude ("ydotoold virtual device")
 )
 
 (defsrc

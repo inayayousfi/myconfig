@@ -1,10 +1,10 @@
 # Boots a WSL distribution at logon, so its SSH server stays available. The Startup
-# shortcut myconfig-wsl-autostart.lnk runs it hidden. A boot can hang or fail right after
+# shortcut inayos-wsl-autostart.lnk runs it hidden. A boot can hang or fail right after
 # logon, so each try gets 2 minutes, with up to 10 tries 30 seconds apart. Every try goes
-# to %LOCALAPPDATA%\myconfig\wsl-autostart.log, with the output of wsl.exe.
+# to %LOCALAPPDATA%\inayos\wsl-autostart.log, with the output of wsl.exe.
 param([Parameter(Mandatory)][string]$Distro)
 
-$folder = Join-Path $env:LOCALAPPDATA 'myconfig'
+$folder = Join-Path $env:LOCALAPPDATA 'inayos'
 $log = Join-Path $folder 'wsl-autostart.log'
 $null = New-Item -ItemType Directory -Force -Path $folder
 $env:WSL_UTF8 = '1'

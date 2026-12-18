@@ -5,15 +5,15 @@ use crate::{
     Context, Footprint, Module, ModuleResult, Need, Package, ServiceScope,
     deploy::verify_package,
     plasma_version::require_supported_plasma,
-    support::{
-        active_group, graphical_session, require_executable, require_programs, verify_packages,
-    },
+    support::{require_executable, require_programs, verify_packages},
 };
 
 pub struct KanataKde;
 
 const PACKAGES: &[Package] = &[Package::Python, Package::Pyside6];
-const SERVICE: &str = "myconfig-kanata-tray.service";
+const SERVICE: &str = "inayos-kanata-tray.service";
+/// The tray starts Kanata's own service.
+const KANATA_SERVICE: &str = "inayos-kanata.service";
 impl Module for KanataKde {
     fn name(&self) -> &'static str {
         "kanata-kde"
@@ -41,19 +41,18 @@ impl Module for KanataKde {
         ctx.install_packages(PACKAGES)?;
         require_programs(ctx, &["kwriteconfig6", "python", "systemctl"])?;
         ctx.deploy_config("kanata-kde")?;
-        let tray = ctx.home.join(".local/bin/myconfig-kanata-tray");
+        let tray = ctx.home.join(".local/bin/inayos-kanata-tray");
         require_executable(&tray)?;
         ctx.run(cmd!(sh, "python -m py_compile {tray}"))?;
         ctx.enable_service(SERVICE, ServiceScope::User)?;
-        ctx.run(cmd!(sh, "systemctl --user daemon-reload"))?;
-        if !active_group(ctx, "input")? || !active_group(ctx, "uinput")? {
-            ctx.run(cmd!(sh, "systemctl --user stop myconfig-kanata.service"))?;
+        ctx.reload_user_manager()?;
+        if !ctx.user_manager_has_group("input")? || !ctx.user_manager_has_group("uinput")? {
+            ctx.stop_service(KANATA_SERVICE, ServiceScope::User)?;
             ctx.note("Log out and back in before Kanata and its KDE tray start together");
-        } else if graphical_session(ctx)? {
-            ctx.run(cmd!(sh, "systemctl --user restart {SERVICE}"))?;
-            ctx.run(cmd!(sh, "systemctl --user --quiet is-active {SERVICE}"))?;
+        } else if ctx.graphical_session()? {
+            let _ = ctx.restart_service(SERVICE, ServiceScope::User)?;
         } else {
-            ctx.run(cmd!(sh, "systemctl --user stop myconfig-kanata.service"))?;
+            ctx.stop_service(KANATA_SERVICE, ServiceScope::User)?;
             ctx.note("Kanata and its KDE tray are enabled for the next Plasma login");
         }
         Ok(())
@@ -63,7 +62,7 @@ impl Module for KanataKde {
         let sh = ctx.shell;
         verify_packages(ctx, PACKAGES)?;
         verify_package(ctx, "kanata-kde")?;
-        let tray = ctx.home.join(".local/bin/myconfig-kanata-tray");
+        let tray = ctx.home.join(".local/bin/inayos-kanata-tray");
         require_executable(&tray)?;
         ctx.run(cmd!(sh, "python -m py_compile {tray}"))?;
         ctx.run(cmd!(sh, "systemctl --user --quiet is-enabled {SERVICE}"))

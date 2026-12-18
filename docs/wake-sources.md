@@ -1,6 +1,6 @@
 # Wake sources
 
-This document describes the `wake-sources` module of the CachyOS profile, `crates/modules/src/wake_sources.rs`, and its file in `dotfiles/assets/wake-sources`.
+This document describes the `wake-sources` module of the InayOS desktop profile, `crates/modules/src/wake_sources.rs`, and its file in `dotfiles/assets/wake-sources`.
 
 The module keeps a sleeping laptop asleep until someone means to wake it. Before each sleep, it leaves only keyboards, the power button and the lid able to wake the system. Without it, a wireless mouse receiver, a USB audio dongle, the charger or the network card can wake a laptop whose lid is closed. Plasma then puts it back to sleep about ten seconds later, and the cycle repeats.
 
@@ -21,7 +21,7 @@ It names no hardware, so a new keyboard or mouse needs no change. It prints each
 
 ## The module
 
-The module needs `base`, which provides Bash, `find` and udev. It comes after `cachyos-setup` in the profile.
+The module needs `base`, which provides Bash, `find` and udev. It comes after `system-tuning` in the profile, and the InayOS installer does not lock it.
 
 Install writes the hook with mode 0755, as a recorded write, so `remove` deletes it. Nothing runs at install: the hook takes effect at the next sleep. Wake settings that the hook turned off come back at the next boot after a remove.
 

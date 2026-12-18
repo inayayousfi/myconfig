@@ -15,11 +15,12 @@ const INVENTORY_AGENTS: &str = ".\n\
 - **Agent browser tools**: Playwright MCP.\n\
 - **Claude configuration**: `claude-config-helper` trusts projects, marks Claude's first-run setup as finished, lists or clears saved approvals, applies the MCP servers listed in `~/.config/claude-config-helper/mcp-servers.json`, and checks files for tokens, email addresses and home paths.\n";
 const INVENTORY_END: &str =
-    "\n`myconfig verify` checks that the installed modules are still in place.\n";
+    "\n`inayos verify` checks that the installed modules are still in place.\n";
 
-const CACHYOS_INVENTORY: &[&str] = &[
+const DESKTOP_INVENTORY: &[&str] = &[
+    "- **System settings**: zram swap as large as RAM, DNS through systemd-resolved, an open-file limit of 2097152, and the `ntsync` module for Wine and Proton.\n",
     "- **Editor**: Neovim 0.12 is `EDITOR`, with the Black & Pink config.\n",
-    "- **Terminal workspace**: the Herdr app (AUR `herdr-app-bin`) on herdr-core (`hc`), the background server that keeps terminals and agents running. `hc ls`, `hc attach` and `hc read` list, join and read them; the `herdr` agent skill teaches agents to use it. Its Lilas look lives in the `myconfig` layout and the `lilas` theme under `~/.config/herdr-app`, with telemetry off. Each Herdr shell sends right-clicks to mouse-using programs; Shift+right-click opens Herdr's menu.\n",
+    "- **Terminal workspace**: the Herdr app (AUR `herdr-app-bin`) on herdr-core (`hc`), the background server that keeps terminals and agents running. `hc ls`, `hc attach` and `hc read` list, join and read them; the `herdr` agent skill teaches agents to use it. Its Lilas look lives in the `inayos` layout and the `lilas` theme under `~/.config/herdr-app`, with telemetry off. Each Herdr shell sends right-clicks to mouse-using programs; Shift+right-click opens Herdr's menu.\n",
     "- **Browser**: Helium from the AUR, whose zen layout, vertical tabs and home button the `helium` module keeps in its settings; close Helium before installing them.\n",
     "- **Math and documents**: TeX Live, Pandoc to turn Markdown into LaTeX and PDF, the SymPy calculator with NumPy and matplotlib (`math` opens it), `qalc` with gnuplot for plots, Lean through elan (`elan`, `lean`, `lake`), and Okular as the default PDF viewer. In Markdown and LaTeX files, Neovim shows formulas as images and puts its math keys behind `M`.\n",
     "- **On-screen keyboard**: Axidev OSK with desktop and login-screen startup.\n",
@@ -47,7 +48,8 @@ const CONTAINERS: &str = "- **Containers**: rootless Docker with Buildx and Comp
 
 /// A phrase of the template for each module that it describes. The template of a profile
 /// holds the phrase exactly when the profile holds the module.
-const CLAIMS: [(&str, &str); 15] = [
+const CLAIMS: [(&str, &str); 16] = [
+    ("system-tuning", "zram swap"),
     ("system-monitor", "btop"),
     ("tailscale", "Tailscale service"),
     ("ssh-server", "OpenSSH server"),
@@ -66,7 +68,7 @@ const CLAIMS: [(&str, &str); 15] = [
 ];
 
 pub struct EnvironmentInventory {
-    /// The platform sentence, such as "CachyOS development workstation".
+    /// The platform sentence, such as "Arch WSL development environment".
     pub platform: &'static str,
     /// The terminal tools, as a list in a sentence.
     pub terminal_tools: &'static str,
@@ -75,10 +77,10 @@ pub struct EnvironmentInventory {
 }
 
 impl EnvironmentInventory {
-    pub const CACHYOS: Self = Self {
-        platform: "CachyOS development workstation",
+    pub const ARCH_DESKTOP: Self = Self {
+        platform: "InayOS desktop, an Arch Linux development workstation",
         terminal_tools: "Yazi, ripgrep, fd, fzf, zoxide, eza, bat, lazygit, jq, fastfetch, and tokei",
-        extra: CACHYOS_INVENTORY,
+        extra: DESKTOP_INVENTORY,
     };
 
     pub const ARCH_WSL: Self = Self {

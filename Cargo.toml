@@ -1,13 +1,18 @@
 [workspace]
 members = [
-  "apps/cachyos",
+  "apps/arch-desktop",
   "apps/windows",
   "apps/arch-wsl",
   "apps/ubuntu-devbox",
+  "apps/installer",
+  "apps/guard",
+  "apps/news",
   "crates/package-catalog",
   "crates/utils",
   "crates/modules",
   "crates/interface",
+  "crates/install-core",
+  "crates/guard",
   "crates/repository-tests",
   "crates/embedded-dotfiles",
   "crates/typed-fs-rs",
@@ -17,4 +22,4 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.53.1"
+version = "0.54.0"

@@ -7,6 +7,9 @@ use crate::{Context, Footprint, Module, ModuleResult, Need, Package, Setting};
 
 pub struct OhMyPoshFont;
 
+/// What the names of the font's files start with and its registered names contain.
+const FONT: &str = "BlexMono";
+
 pub(crate) const FONTS_KEY: &str =
     r"HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\Fonts";
 
@@ -60,6 +63,22 @@ impl Module for OhMyPoshFont {
         // Oh My Posh copies the files and registers them itself, so record what appeared.
         let files_before = font_files(ctx)?;
         let names_before = registered_fonts(ctx)?;
+        // Windows Terminal crashes, with every program in it, when its font is replaced while
+        // it is in use, so a complete font stays as it is.
+        let fonts = names_before
+            .iter()
+            .filter(|name| name.contains(FONT))
+            .count();
+        let files = files_before
+            .iter()
+            .filter(|file| {
+                file.file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with(FONT))
+            })
+            .count();
+        if fonts > 0 && fonts == files {
+            return Ok(());
+        }
         let installed = ctx.run(cmd!(ctx.shell, "{program} font install IBMPlexMono"));
         for file in font_files(ctx)?.difference(&files_before) {
             ctx.created(file, false)?;
@@ -82,7 +101,7 @@ impl Module for OhMyPoshFont {
         }
         if !registered_fonts(ctx)?
             .iter()
-            .any(|name| name.contains("BlexMono"))
+            .any(|name| name.contains(FONT))
         {
             return Err("the BlexMono font is not registered for this user".into());
         }

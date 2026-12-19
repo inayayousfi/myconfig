@@ -36,6 +36,8 @@ When the GitHub CLI or Tailscale is logged out, the Linux installers offer to lo
 irm https://raw.githubusercontent.com/inayayousfi/myconfig/main/install.ps1 | iex
 ```
 
+On a Windows that never ran WSL, the first run turns WSL on, skips the modules that need it, and asks for a restart. Restart Windows, then run the installer again.
+
 The binary is kept as `%LOCALAPPDATA%\inayos\inayos.exe`, and that folder is added to your user `PATH`. The script also sets PowerShell's `ExecutionPolicy` to `RemoteSigned` for the current user when it is stricter, so the installed PowerShell profile can load.
 
 The script makes these changes before any module runs, so `remove` leaves them in place, together with the binary. To undo them, delete `%LOCALAPPDATA%\inayos\inayos.exe`, take its folder off your user `PATH` in the environment variable settings, and run `Set-ExecutionPolicy Undefined -Scope CurrentUser`.

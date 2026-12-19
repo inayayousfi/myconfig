@@ -31,6 +31,8 @@ const WSL_CONFIG: &str = "[general]\ninstanceIdleTimeout=-1\n\n[wsl2]\nvmIdleTim
 const SHORTCUT: &str = "inayos-wsl-autostart.lnk";
 /// The script that the logon shortcut runs, under the home directory.
 const AUTOSTART_SCRIPT: &str = ".local/bin/wsl-autostart.ps1";
+/// The log that this script writes, under the local application data folder.
+const AUTOSTART_LOG: &str = "inayos/wsl-autostart.log";
 const SHUTDOWN_QUESTION: &str =
     "The setup will shut down all running WSL distributions to apply Arch WSL settings. Continue?";
 
@@ -421,6 +423,14 @@ fn configure_autostart(ctx: &Context, distro: &str) -> ModuleResult {
         WINDOWS_ASSETS.dotfiles.bin.wsl_autostart_ps1.content,
         false,
     )?;
+    let local = ctx
+        .shell
+        .var_os("LOCALAPPDATA")
+        .ok_or("LOCALAPPDATA is unset")?;
+    let log = Path::new(&local).join(AUTOSTART_LOG);
+    if !log.exists() && !ctx.was_created(&log) {
+        ctx.created(&log, false)?;
+    }
     let root = ctx
         .shell
         .var_os("SystemRoot")
@@ -521,6 +531,14 @@ impl Module for ArchWsl {
                 "wsl.exe --install archlinux --name {distro} --no-launch"
             ))? {
                 ctx.run(cmd!(sh, "wsl.exe --install archlinux --name {distro}"))?;
+            }
+            // On a Windows that never ran WSL, the install turns WSL on, succeeds, and
+            // creates no distribution until Windows restarts.
+            if !registered(ctx, &distro)? {
+                return Err(format!(
+                    "WSL did not create the distribution {distro}, because Windows must restart after WSL is turned on. Restart Windows, then run the installer again"
+                )
+                .into());
             }
             ctx.run_with_input(
                 cmd!(sh, "wsl.exe -d {distro} -u root -- chpasswd"),

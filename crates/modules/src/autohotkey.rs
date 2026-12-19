@@ -1,5 +1,5 @@
 //! AutoHotkey scripts, started at logon when the compiled script is present.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use embedded_dotfiles::WINDOWS_ASSETS;
 use typed_fs_rs::EmbeddedDirectory;
@@ -7,7 +7,8 @@ use typed_fs_rs::EmbeddedDirectory;
 use crate::{
     Context, Footprint, Module, ModuleResult, Need,
     support::{
-        StartupShortcut, copy_embedded, startup_directory, verify_embedded, write_startup_shortcut,
+        StartupShortcut, copy_embedded, powershell, powershell_quote, startup_directory,
+        verify_embedded, write_startup_shortcut,
     },
 };
 
@@ -15,6 +16,27 @@ pub struct AutoHotkey;
 
 const SOURCE: &str = "dotfiles/AutoHotkey";
 const SHORTCUT: &str = "inayos-autohotkey.lnk";
+
+fn executable(ctx: &Context) -> PathBuf {
+    ctx.home.join("AutoHotkey").join("inayos.exe")
+}
+
+/// Stops the running script, because Windows neither replaces nor deletes the file of a
+/// running program. The installer has the same process name, so the path tells them apart.
+fn stop(ctx: &Context, executable: &Path) -> ModuleResult {
+    if !executable.is_file() {
+        return Ok(());
+    }
+    let path = powershell_quote(&executable.display().to_string());
+    powershell(
+        ctx,
+        &format!(
+            "Get-Process -Name inayos -ErrorAction SilentlyContinue | Where-Object Path -ieq {path} | \
+             ForEach-Object {{ Stop-Process -InputObject $_ -Force; [void]$_.WaitForExit(10000) }}"
+        ),
+    )
+    .map(drop)
+}
 
 impl Module for AutoHotkey {
     fn name(&self) -> &'static str {
@@ -32,10 +54,15 @@ impl Module for AutoHotkey {
     fn install(&self, ctx: &Context) -> ModuleResult {
         let destination = ctx.home.join("AutoHotkey");
         let files = WINDOWS_ASSETS.dotfiles.AutoHotkey.files();
+        let executable = executable(ctx);
+        let current = WINDOWS_ASSETS.dotfiles.AutoHotkey.inayos_exe.content;
+        if executable.is_file() && std::fs::read(&executable)? != current {
+            stop(ctx, &executable)?;
+            ctx.note("The new AutoHotkey script starts at the next logon");
+        }
         if copy_embedded(ctx, files, Path::new(SOURCE), &destination)? == 0 {
             return Err("AutoHotkey resources are missing from the binary".into());
         }
-        let executable = destination.join("inayos.exe");
         if !executable.is_file() {
             return Ok(());
         }
@@ -59,15 +86,13 @@ impl Module for AutoHotkey {
             Path::new(SOURCE),
             &destination,
         )?;
-        if destination.join("inayos.exe").is_file()
-            && !startup_directory(ctx)?.join(SHORTCUT).is_file()
-        {
+        if executable(ctx).is_file() && !startup_directory(ctx)?.join(SHORTCUT).is_file() {
             return Err("the AutoHotkey startup shortcut is missing".into());
         }
         Ok(())
     }
 
-    fn remove(&self, _ctx: &Context) -> ModuleResult {
-        Ok(())
+    fn remove(&self, ctx: &Context) -> ModuleResult {
+        stop(ctx, &executable(ctx))
     }
 }

@@ -34,7 +34,9 @@ impl Kind for UserEnvironment<'_> {
     }
 
     fn delete(&self, ctx: &Context) -> ModuleResult {
-        let script = "[Environment]::SetEnvironmentVariable($env:INAYOS_NAME, $null, 'User')";
+        // PowerShell passes `$null` as an empty string, which leaves an empty variable.
+        let script =
+            "[Environment]::SetEnvironmentVariable($env:INAYOS_NAME, [NullString]::Value, 'User')";
         let pwsh = crate::support::powershell_7(ctx)?;
         ctx.run(
             cmd!(ctx.shell, "{pwsh} -NoProfile -Command {script}").env("INAYOS_NAME", self.name),

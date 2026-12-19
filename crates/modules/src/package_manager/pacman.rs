@@ -161,6 +161,9 @@ pub(crate) fn ensure_paru(ctx: &Context) -> ModuleResult {
         ctx.run(cmd!(sh, "git clone {url} {repo}"))?;
         let _cwd = sh.push_dir(&repo);
         ctx.run(cmd!(sh, "makepkg --noconfirm"))?;
+        // makepkg also builds a package of debugging symbols, which nothing needs and which
+        // removing paru would leave installed.
+        let debug = format!("{name}-debug-");
         let packages: Vec<PathBuf> = ctx
             .read(cmd!(sh, "makepkg --packagelist"))?
             .lines()
@@ -171,6 +174,11 @@ pub(crate) fn ensure_paru(ctx: &Context) -> ModuleResult {
                 } else {
                     repo.join(path)
                 }
+            })
+            .filter(|path| {
+                !path
+                    .file_name()
+                    .is_some_and(|file| file.to_string_lossy().starts_with(&debug))
             })
             .collect();
         if packages.is_empty() {

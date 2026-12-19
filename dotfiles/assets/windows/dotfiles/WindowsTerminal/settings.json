@@ -14,6 +14,12 @@
         "delta": -1
       },
       "id": "User.adjustFontSize.E2698FAA"
+    },
+    {
+      "command": {
+        "action": "closeTab"
+      },
+      "id": "User.closeTab.0"
     }
   ],
   "centerOnLaunch": true,
@@ -27,12 +33,16 @@
   "initialRows": 30,
   "keybindings": [
     {
-      "id": null,
-      "keys": "alt+shift+minus"
+      "id": "Terminal.MoveFocusUp",
+      "keys": "ctrl+shift+k"
     },
     {
       "id": null,
       "keys": "ctrl+c"
+    },
+    {
+      "id": null,
+      "keys": "alt+shift+minus"
     },
     {
       "id": null,
@@ -63,39 +73,23 @@
       "keys": "alt+shift+plus"
     },
     {
-      "command": {
-        "action": "moveFocus",
-        "direction": "left"
-      },
+      "id": "Terminal.MoveFocusLeft",
       "keys": "ctrl+shift+h"
     },
     {
-      "command": {
-        "action": "moveFocus",
-        "direction": "down"
-      },
+      "id": "Terminal.MoveFocusDown",
       "keys": "ctrl+shift+j"
     },
     {
-      "command": {
-        "action": "moveFocus",
-        "direction": "up"
-      },
-      "keys": "ctrl+shift+k"
-    },
-    {
-      "command": {
-        "action": "moveFocus",
-        "direction": "right"
-      },
+      "id": "Terminal.MoveFocusRight",
       "keys": "ctrl+shift+l"
     },
     {
-      "command": "closePane",
+      "id": "Terminal.ClosePane",
       "keys": "ctrl+shift+x"
     },
     {
-      "command": "closeTab",
+      "id": "User.closeTab.0",
       "keys": "ctrl+shift+w"
     }
   ],
@@ -173,7 +167,6 @@
   "themes": [],
   "useAcrylicInTabRow": true,
   "warning.confirmCloseAllTabs": false,
-  "warning.inputService": false,
   "warning.largePaste": false,
   "windowingBehavior": "useExisting"
 }

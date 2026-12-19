@@ -67,7 +67,7 @@ impl Module for RegistryTweaks {
     }
 
     fn install(&self, ctx: &Context) -> ModuleResult {
-        // One value at a time, so each is recorded and only the machine-wide one asks for
+        // One value at a time, so each is recorded and only the machine-wide ones ask for
         // administrator rights.
         for entry in entries()? {
             match entry.value {

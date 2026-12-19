@@ -307,7 +307,6 @@ Scenarios:
 
 These are unknowns that sources and local tests could not settle. Each needs a VM, and its result can change the design.
 
-- That a mouse click on a rEFInd firmware entry starts it through `BootNext`, and that the pointer works in rEFInd on the test firmware.
 - That rootless Docker can be enabled in installer mode and starts at first boot.
 - That sd-encrypt's console password agent does not disturb bootvine's screen when the recovery prompt shows.
 

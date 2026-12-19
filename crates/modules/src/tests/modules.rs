@@ -985,7 +985,7 @@ fn paru_is_built_from_its_prebuilt_aur_package() {
     sandbox.fake(
         "makepkg",
         r#"printf 'makepkg %s\n' "$*" >> "$INAYOS_TEST_LOG"
-[ "$1" = --packagelist ] && printf '%s/paru-bin.pkg.tar.zst\n' "$PWD"; exit 0"#,
+[ "$1" = --packagelist ] && printf "$PWD/%s-2.2.1-1-x86_64.pkg.tar.zst\n" paru-bin paru-bin-debug; exit 0"#,
     );
     sandbox.with(&Answers::new(None), |ctx| {
         ctx.state()

@@ -152,12 +152,12 @@ pub enum Name {
     /// guard binds the volumes to the new PCR 7.
     FirmwareDbUpdate,
     /// Starts from the Windows image, installs beside Windows, checks the finished desktop,
-    /// and starts Windows from rEFInd's firmware entry with a key, then with a mouse click.
+    /// and starts Windows from rEFInd's firmware entry with a key.
     BesideWindows,
     /// Starts from the Windows image, turns BitLocker on in Windows, and checks that the
     /// installer refuses to install beside it without changing the disk.
     BitlockerOn,
-    /// Starts from the Windows image, turns Fast Startup on in Windows and shuts it down, and
+    /// Starts from the Windows image, turns Fast Startup on in Windows and hibernates it, and
     /// checks that the installer refuses to install beside it without changing the disk.
     FastStartupOn,
     /// Starts from the installed disk of the last passed blank-disk run, updates InayOS with
@@ -810,8 +810,7 @@ impl Scenario {
                 self.check_efi_reused(&user, &efi_uuid)?;
                 self.check_desktop(&user)?;
                 self.finish_windows_disk_check(user)?;
-                let index = self.find_windows_entry_with_keys()?;
-                self.start_windows_with_click(index)?;
+                self.start_windows_with_keys()?;
                 let user = self.boot_inayos_by_default("after-windows")?;
                 self.power_off(&user, &user_power_off())
             }
@@ -824,8 +823,8 @@ impl Scenario {
             Name::FastStartupOn => {
                 let windows = self.boot_windows()?;
                 self.run_windows_script(&windows, "fast-startup-on", windows::FAST_STARTUP_SCRIPT)?;
-                // Only a hybrid shutdown uses Fast Startup; a plain `shutdown /s` is a full one.
-                self.shut_down_windows(&windows, "shutdown /s /hybrid /t 0")?;
+                // In this guest a hybrid shutdown is a full one, so Windows hibernates.
+                self.shut_down_windows(&windows, "shutdown /h")?;
                 self.check_beside_windows_refused(
                     windows_checks::FAST_STARTUP_MESSAGE,
                     "fast-startup",
@@ -920,7 +919,9 @@ impl Scenario {
             as_live pi --version\n\
             as_live git --version\n\
             as_live rg --version | head -n 1\n\
-            test -f /home/live/.claude/skills/explore/SKILL.md\n\
+            for skill in /home/live/.claude/skills/*; do\n\
+            test -f \"$skill/SKILL.md\" || { echo \"no SKILL.md in $skill\" >&2; exit 1; }\n\
+            done\n\
             test -f /home/live/.pi/agent/AGENTS.md\n\
             test -f /home/live/.claude/CLAUDE.md\n\
             jq -e .hooks /home/live/.claude/settings.json >/dev/null\n\

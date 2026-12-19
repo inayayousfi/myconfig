@@ -1,12 +1,11 @@
 //! The steps of the Windows scenarios: Windows itself over SSH, the install beside Windows and
-//! its checks, the boots through rEFInd that start Windows from its firmware entry with a key or
-//! a mouse click, and the installs that a BitLocker or Fast Startup Windows refuses.
+//! its checks, the boots through rEFInd that start Windows from its firmware entry with a key,
+//! and the installs that a BitLocker or Fast Startup Windows refuses.
 //!
 //! Windows and InayOS accept the same SSH key for the same user name, so after a boot through
 //! rEFInd the scenario asks which system answered: only the Windows command prompt has `ver`.
 
 use std::fs;
-use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
@@ -16,7 +15,6 @@ use super::windows_checks::{self as checks, Partition, System, WINDOWS_BOOT_MANA
 use super::{Scenario, StepError, sudo, user_power_off};
 use crate::machine::{Media, SSH_PORT};
 use crate::os::{GUEST_USER, Os};
-use crate::ppm;
 use crate::ssh::{Guest, SshError};
 
 /// The Windows guest's SATA disk, as Linux names it.
@@ -38,7 +36,7 @@ for partition in /sys/class/block/"${1#/dev/}"[0-9]*; do
         "$name" "${filesystem:--}" "${partition_uuid:--}" "${filesystem_uuid:--}"
 done
 "#;
-/// Windows shuts down more slowly than Linux, and a hybrid shutdown writes its memory first.
+/// Windows shuts down more slowly than Linux, and a hibernation writes its memory first.
 const WINDOWS_POWER_OFF_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// rEFInd starts its 20-second wait a few seconds after the firmware. An input every second
 /// for this many seconds stops that wait in its first seconds, and an input before rEFInd
@@ -50,8 +48,6 @@ const MAX_DIGIT: usize = 9;
 /// How many times the scenario starts Windows through `BootNext` after the shrink, since
 /// each restart after Windows' disk check ends in InayOS.
 const WINDOWS_CHECK_ATTEMPTS: u32 = 3;
-/// The time rEFInd takes to draw the selection after the pointer moved.
-const POINTER_SETTLE: Duration = Duration::from_millis(700);
 
 /// What the scenario does in rEFInd's menu.
 #[derive(Clone, Copy, Debug)]
@@ -60,8 +56,6 @@ enum Pick {
     Default,
     /// Presses the shortcut digit of the first row's entry, which starts it at once.
     Digit(usize),
-    /// Clicks the tag of the first row at this index from the left.
-    Click(usize),
 }
 
 impl Scenario {
@@ -207,9 +201,9 @@ impl Scenario {
     }
 
     /// Starts each entry of rEFInd's first row with its shortcut digit, from the first, until
-    /// one starts Windows. Checks that Windows came from its own firmware entry, shuts it
-    /// down, and returns the index of that entry in the first row.
-    pub(super) fn find_windows_entry_with_keys(&mut self) -> Result<usize, StepError> {
+    /// one starts Windows. Checks that Windows came from its own firmware entry and shuts it
+    /// down.
+    pub(super) fn start_windows_with_keys(&mut self) -> Result<(), StepError> {
         for digit in 1..=MAX_DIGIT {
             println!("vm: starting rEFInd's entry {digit} with its shortcut key");
             let label = format!("key-{digit}");
@@ -233,27 +227,13 @@ impl Scenario {
                     println!("vm: entry {digit} starts Windows");
                     self.check_started_by_firmware(&guest, &label)?;
                     self.shut_down_windows(&guest, "shutdown /s /t 0")?;
-                    return Ok(digit - 1);
+                    return Ok(());
                 }
             }
         }
         Err(StepError::Check(format!(
             "none of the first {MAX_DIGIT} entries of rEFInd started Windows"
         )))
-    }
-
-    /// Boots through rEFInd, clicks the tag at `index` of its first row with the USB tablet,
-    /// checks that Windows starts from its own firmware entry, and shuts it down.
-    pub(super) fn start_windows_with_click(&mut self, index: usize) -> Result<(), StepError> {
-        println!("vm: clicking rEFInd's entry {} with the pointer", index + 1);
-        let (guest, system) = self.boot_through_refind(Pick::Click(index), "click")?;
-        if system != System::Windows {
-            return Err(StepError::Check(
-                "the click on rEFInd's Windows entry started InayOS instead of Windows".to_owned(),
-            ));
-        }
-        self.check_started_by_firmware(&guest, "click")?;
-        self.shut_down_windows(&guest, "shutdown /s /t 0")
     }
 
     /// Checks in Windows that the firmware boot entry of this boot, `BootCurrent`, is Windows
@@ -330,11 +310,10 @@ impl Scenario {
         match pick {
             Pick::Default => {}
             Pick::Digit(digit) => {
-                self.hold_refind(|qmp, _| qmp.send_keys(&["up"]))?;
+                self.hold_refind()?;
                 self.screenshot(&format!("refind-{label}.png"))?;
                 self.vm().qmp()?.send_keys(&[&digit.to_string()])?;
             }
-            Pick::Click(index) => self.click_tag(index, label)?,
         }
         let guest = Guest::new(self.key.clone(), GUEST_USER, SSH_PORT);
         self.wait_for_any_system(&guest)?;
@@ -342,74 +321,15 @@ impl Scenario {
         Ok((guest, system))
     }
 
-    /// Gives rEFInd an input every second for a while, which stops its wait as soon as it
-    /// shows its menu. Up does nothing on the first row, and the pointer stays in the bottom
-    /// left corner, away from every tag, moving by one position each time so that each move
-    /// is an input.
-    fn hold_refind(
-        &mut self,
-        mut input: impl FnMut(&mut crate::qmp::Qmp, u32) -> Result<(), crate::qmp::QmpError>,
-    ) -> Result<(), StepError> {
-        for count in 0..HOLD_INPUTS {
+    /// Presses Up in rEFInd every second for a while, which stops its wait as soon as it
+    /// shows its menu and moves nothing on the first row.
+    fn hold_refind(&mut self) -> Result<(), StepError> {
+        for _ in 0..HOLD_INPUTS {
             thread::sleep(HOLD_INTERVAL);
             self.vm().check_running()?;
-            input(&mut self.vm().qmp()?, count)?;
+            self.vm().qmp()?.send_keys(&["up"])?;
         }
         Ok(())
-    }
-
-    /// Finds the tags of rEFInd's first row with the pointer, then clicks the one at `index`.
-    ///
-    /// rEFInd draws its selection behind the tag under the pointer and none when the pointer is
-    /// elsewhere. The pointer visits every place where a tag can have its center; a place
-    /// where the screen gains a selection-sized change against the screen with the pointer in
-    /// the corner holds a tag.
-    fn click_tag(&mut self, index: usize, label: &str) -> Result<(), StepError> {
-        self.hold_refind(|qmp, count| qmp.move_pointer(count as usize % 2, 999, 1000, 1000))?;
-        let baseline = self.screen_ppm("pointer-baseline.ppm")?;
-        let (width, height) = ppm::size(&baseline).map_err(|error| {
-            StepError::Check(format!("could not read the screenshot of rEFInd: {error}"))
-        })?;
-        self.screenshot(&format!("refind-{label}.png"))?;
-        let mut tags = Vec::new();
-        for column in checks::tag_columns(width) {
-            self.vm()
-                .qmp()?
-                .move_pointer(column, height / 2, width, height)?;
-            thread::sleep(POINTER_SETTLE);
-            let probe = self.screen_ppm("pointer-probe.ppm")?;
-            let changed = ppm::changed_area(&baseline, &probe, checks::tag_rows(height))
-                .map_err(|error| StepError::Check(format!("could not compare screens: {error}")))?;
-            if checks::is_selection(changed) {
-                tags.push(column);
-            }
-        }
-        println!("vm: the pointer found rEFInd tags centered at the columns {tags:?}");
-        let Some(&column) = tags.get(index) else {
-            return Err(StepError::Check(format!(
-                "the pointer selected {} tags in rEFInd's first row, so it cannot reach entry {}: \
-                 either the pointer does not work in rEFInd on this firmware or rEFInd draws no \
-                 selection under it; see refind-{label}.png",
-                tags.len(),
-                index + 1
-            )));
-        };
-        self.vm()
-            .qmp()?
-            .move_pointer(column, height / 2, width, height)?;
-        thread::sleep(POINTER_SETTLE);
-        self.screenshot(&format!("refind-{label}-pointer-on-windows.png"))?;
-        self.vm().qmp()?.click()?;
-        Ok(())
-    }
-
-    /// Saves the screen as a PPM file named `name` in the layer and returns its bytes.
-    fn screen_ppm(&mut self, name: &str) -> Result<Vec<u8>, StepError> {
-        let path: PathBuf = self.layer.dir().join(name);
-        self.vm().qmp()?.screendump_ppm(&path)?;
-        let bytes = fs::read(&path).map_err(|error| StepError::Io(path.clone(), error))?;
-        fs::remove_file(&path).map_err(|error| StepError::Io(path, error))?;
-        Ok(bytes)
     }
 
     /// Waits until Windows or InayOS accepts SSH, as long as Windows may take.

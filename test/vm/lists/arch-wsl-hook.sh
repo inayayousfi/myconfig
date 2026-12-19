@@ -10,8 +10,8 @@ set -euo pipefail
 if [ "${1:-}" = install ]; then
     saved='@SAVED@'
     if ! {
-        bash '@LISTS@' user
-        sudo -n bash '@LISTS@' system pacman '@HOME@'
+        bash '@LISTS@' user \
+            && sudo -n bash '@LISTS@' system pacman '@HOME@'
     } >"$saved.part"; then
         echo "could not save the state lists of the distribution" >&2
         exit 1

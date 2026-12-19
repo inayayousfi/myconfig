@@ -29,6 +29,50 @@ files /home/tester/.cache/*
 files /home/tester/.bash_history
 files /home/tester/.lesshst
 
+# What Bun last read about each package from the npm registry, which it reads again.
+files /home/tester/.bun/install/cache/*.npm
+
+# The usage counts that Go updates each time one of its commands runs.
+files /home/tester/.config/go/telemetry/*
+
+# Data that the installed programs write themselves, which removal keeps: the state of
+# Claude Code, paru and zsh, npm's cache, rustup's settings, Go's usage counts, the file git
+# keeps after its last key is unset, and the folders that hold them. Claude Code's installer
+# creates ~/.local/bin.
+removal files /home/tester/.claude
+removal files /home/tester/.claude.json
+removal files /home/tester/.claude/backups
+removal files /home/tester/.claude/backups/*
+removal files /home/tester/.claude/downloads
+removal files /home/tester/.claude/plugins
+removal files /home/tester/.claude/plugins/store
+removal files /home/tester/.claude/sessions
+removal files /home/tester/.local/state/claude
+removal files /home/tester/.local/state/claude/locks
+removal files /home/tester/.local/state/paru
+removal files /home/tester/.local/state/paru/devel.toml
+removal files /home/tester/.zsh_history
+removal files /home/tester/.npm
+removal files /home/tester/.npm/*
+removal files /home/tester/.rustup
+removal files /home/tester/.rustup/downloads
+removal files /home/tester/.rustup/settings.toml
+removal files /home/tester/.rustup/tmp
+removal files /home/tester/.rustup/toolchains
+removal files /home/tester/.rustup/update-hashes
+removal files /home/tester/.config/go
+removal files /home/tester/.config/go/telemetry
+removal files /home/tester/.gitconfig
+removal files /home/tester/.config
+removal files /home/tester/.local/bin
+removal files /home/tester/.local/share
+
+# The links that fontconfig makes when it is installed. No package owns them, so pacman
+# leaves them when it removes fontconfig.
+removal files /etc/fonts
+removal files /etc/fonts/conf.d
+removal files /etc/fonts/conf.d/*
+
 # Files that a running Claude Code rewrites.
 files /home/tester/.claude/plugins/store/*.json
 

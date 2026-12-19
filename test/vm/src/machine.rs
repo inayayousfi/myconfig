@@ -139,9 +139,14 @@ impl Machine {
             args.push(["-device", "VGA"]);
             args.push(["-rtc", "base=localtime"]);
         } else {
+            // With QEMU's default video memory, a second display can leave the guest's
+            // driver without room for its buffers, and KWin then hangs.
             args.push([
                 "-device",
-                &format!("qxl-vga,xres=1920,yres=1080,max_outputs={}", self.displays),
+                &format!(
+                    "qxl-vga,xres=1920,yres=1080,max_outputs={},ram_size_mb=256,vram_size_mb=256,vgamem_mb=64",
+                    self.displays
+                ),
             ]);
             args.push(["-device", "virtio-serial-pci"]);
             args.push(["-chardev", "spicevmc,id=vdagent,name=vdagent"]);
@@ -150,18 +155,19 @@ impl Machine {
                 "virtserialport,chardev=vdagent,name=com.redhat.spice.0",
             ]);
             args.push(["-device", "virtio-rng-pci"]);
-            // An HD Audio controller with a codec that plays and records, driven by
-            // snd_hda_intel as most laptops' sound is. The host hears nothing: the guest's
-            // output is dropped and its input is silence.
-            args.push([
-                "-audiodev",
-                "none,id=sound",
-                "-device",
-                "intel-hda",
-                "-device",
-                "hda-duplex,audiodev=sound",
-            ]);
         }
+        // An HD Audio controller with a codec that plays and records, driven by
+        // snd_hda_intel as most laptops' sound is. A Windows guest has it too, for the InayOS
+        // that a scenario installs beside Windows. The host hears nothing: the guest's
+        // output is dropped and its input is silence.
+        args.push([
+            "-audiodev",
+            "none,id=sound",
+            "-device",
+            "intel-hda",
+            "-device",
+            "hda-duplex,audiodev=sound",
+        ]);
         args.push(["-device", "qemu-xhci", "-device", "usb-tablet"]);
 
         if let Some(serial) = &self.serial {
@@ -265,7 +271,11 @@ mod tests {
             ["unix=on,disable-ticketing=on,addr=/state/run/spice.sock"]
         );
         let devices = values(&ubuntu, "-device");
-        assert!(devices.contains(&"qxl-vga,xres=1920,yres=1080,max_outputs=2".to_owned()));
+        assert!(
+            devices
+                .iter()
+                .any(|device| device.starts_with("qxl-vga,xres=1920,yres=1080,max_outputs=2,"))
+        );
         assert!(
             devices.contains(&"virtserialport,chardev=vdagent,name=com.redhat.spice.0".to_owned())
         );

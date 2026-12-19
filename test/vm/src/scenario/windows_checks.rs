@@ -1,9 +1,7 @@
 //! Reads what the Windows scenarios see: the partitions of the Windows disk before and after an
-//! install beside Windows, the places where rEFInd draws the tags of its first row, the firmware
+//! install beside Windows, the firmware
 //! boot entry that started Windows, and which system answers SSH. The scenario turns each
 //! problem these return into a failed check.
-
-use crate::ppm::Area;
 
 /// The words of the installer's instructions when the Windows partition is BitLocker-encrypted.
 pub const BITLOCKER_MESSAGE: &str = "Turn off BitLocker in Windows";
@@ -11,17 +9,6 @@ pub const BITLOCKER_MESSAGE: &str = "Turn off BitLocker in Windows";
 pub const FAST_STARTUP_MESSAGE: &str = "Turn off Fast Startup in Windows";
 /// The label that Windows Setup gives its firmware boot entry.
 pub const WINDOWS_BOOT_MANAGER: &str = "Windows Boot Manager";
-
-/// rEFInd's tiles of the first row are 144 pixels wide for its default 128-pixel icons, 8
-/// pixels apart, and centered on the screen, so tag centers lie half a step apart from the
-/// middle of the screen whatever the number of tags.
-const TILE: usize = 144;
-const TILE_STEP: usize = TILE + 8;
-/// rEFInd's first row holds at most this many tags before it scrolls.
-const MAX_TAGS: usize = 9;
-/// A changed area at least this large is rEFInd's selection drawn behind a tag, not the
-/// pointer.
-const SELECTION_MIN: usize = 100;
 
 /// One partition of a disk, from the listing of the partition script.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,32 +143,6 @@ pub fn beside_windows_problem(before: &[Partition], after: &[Partition]) -> Resu
         gib(windows.bytes),
         gib(shrunk.bytes)
     ))
-}
-
-/// The columns where a tag of rEFInd's first row can have its center on a screen `width`
-/// pixels wide, from left to right. A tag's center is on the middle row of the screen.
-pub fn tag_columns(width: usize) -> Vec<usize> {
-    let middle = width / 2;
-    let half_step = TILE_STEP / 2;
-    let reach = (MAX_TAGS - 1) * half_step;
-    (0..=2 * (MAX_TAGS - 1))
-        .map(|step| middle + step * half_step)
-        .filter_map(|shifted| shifted.checked_sub(reach))
-        .filter(|&column| column >= TILE / 2 && column + TILE / 2 <= width)
-        .collect()
-}
-
-/// The rows of the screen that rEFInd's first row of tags covers, on a screen `height` pixels
-/// high.
-pub fn tag_rows(height: usize) -> std::ops::Range<usize> {
-    let middle = height / 2;
-    middle.saturating_sub(TILE / 2)..middle + TILE / 2 + 1
-}
-
-/// Whether the screen area that changed when the pointer moved over a place is rEFInd's
-/// selection behind a tag.
-pub fn is_selection(changed: Option<Area>) -> bool {
-    changed.is_some_and(|area| area.width() >= SELECTION_MIN && area.height() >= SELECTION_MIN)
 }
 
 /// The entry name and label that `boot-current.ps1` prints, such as `Boot0003` and
@@ -319,37 +280,6 @@ mod tests {
                 .unwrap_err()
                 .contains("moved")
         );
-    }
-
-    #[test]
-    fn the_tag_columns_hold_the_centers_of_any_number_of_tags() {
-        let width = 1280;
-        let columns = tag_columns(width);
-        // One tag sits in the middle; two sit half a step to each side; three around the middle.
-        for centers in [vec![640], vec![564, 716], vec![488, 640, 792]] {
-            for center in centers {
-                assert!(columns.contains(&center), "{center} in {columns:?}");
-            }
-        }
-        assert!(columns.windows(2).all(|pair| pair[1] - pair[0] == 76));
-        assert!(
-            columns
-                .iter()
-                .all(|&column| column >= 72 && column + 72 <= width)
-        );
-    }
-
-    #[test]
-    fn only_a_large_changed_area_is_the_selection() {
-        let area = |width: usize, height: usize| Area {
-            left: 10,
-            top: 10,
-            right: 10 + width - 1,
-            bottom: 10 + height - 1,
-        };
-        assert!(is_selection(Some(area(144, 144))));
-        assert!(!is_selection(Some(area(16, 16))));
-        assert!(!is_selection(None));
     }
 
     #[test]

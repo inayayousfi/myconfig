@@ -90,7 +90,9 @@ pub enum Comparison {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("line {line} of the allowed-changes file is not `[removal] <list> <pattern>`: {text}")]
+#[error(
+    "line {line} of the allowed-changes file is not `[install|removal] <list> <pattern>`: {text}"
+)]
 pub struct AllowedError {
     pub line: usize,
     pub text: String,
@@ -98,20 +100,21 @@ pub struct AllowedError {
 
 /// The entries allowed to differ. Each rule names a list, or `*` for every list, and a
 /// pattern for the key in which `*` stands for any text, `/` and `\` included. A rule marked
-/// `removal` applies only to a removal.
+/// `removal` applies only to a removal, and one marked `install` only to a second install.
 pub struct Allowed {
     rules: Vec<Rule>,
 }
 
 struct Rule {
-    removal_only: bool,
+    /// The only comparison that the rule applies to, or every one.
+    only: Option<Comparison>,
     list: String,
     pattern: Regex,
 }
 
 impl Allowed {
-    /// Reads an allowed-changes file: one `[removal] <list> <pattern>` rule per line. Blank
-    /// lines and lines that start with `#` are skipped.
+    /// Reads an allowed-changes file: one `[install|removal] <list> <pattern>` rule per
+    /// line. Blank lines and lines that start with `#` are skipped.
     pub fn parse(text: &str) -> Result<Allowed, AllowedError> {
         let mut rules = Vec::new();
         for (index, line) in text.lines().enumerate() {
@@ -123,13 +126,14 @@ impl Allowed {
                 line: index + 1,
                 text: line.to_owned(),
             };
-            let (removal_only, rule) = match line.split_once(char::is_whitespace) {
-                Some(("removal", rest)) => (true, rest.trim_start()),
-                _ => (false, line),
+            let (only, rule) = match line.split_once(char::is_whitespace) {
+                Some(("install", rest)) => (Some(Comparison::Install), rest.trim_start()),
+                Some(("removal", rest)) => (Some(Comparison::Removal), rest.trim_start()),
+                _ => (None, line),
             };
             let (list, pattern) = rule.split_once(char::is_whitespace).ok_or_else(error)?;
             rules.push(Rule {
-                removal_only,
+                only,
                 list: list.to_owned(),
                 pattern: glob(pattern.trim()),
             });
@@ -140,7 +144,7 @@ impl Allowed {
     fn allows(&self, difference: &Difference, comparison: Comparison) -> bool {
         let (list, key) = difference.place();
         self.rules.iter().any(|rule| {
-            (!rule.removal_only || comparison == Comparison::Removal)
+            rule.only.is_none_or(|only| only == comparison)
                 && (rule.list == "*" || rule.list == list)
                 && rule.pattern.is_match(key)
         })
@@ -284,6 +288,21 @@ mod tests {
         );
         assert_eq!(
             compare(&before, &after, &allowed, Comparison::Install).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn an_install_rule_allows_a_second_install_change_but_not_a_leftover() {
+        let after = snapshot(&format!("{BEFORE}/home/tester/autostart.log\tddd\n"));
+        let allowed = Allowed::parse("install files /home/tester/autostart.log\n").unwrap();
+        let before = snapshot(BEFORE);
+        assert_eq!(
+            compare(&before, &after, &allowed, Comparison::Install),
+            Vec::new()
+        );
+        assert_eq!(
+            compare(&before, &after, &allowed, Comparison::Removal).len(),
             1
         );
     }

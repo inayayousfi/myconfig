@@ -2,7 +2,7 @@
 
 This document describes the VM xtask in `test/vm/`, the `inayos-xtask` crate. It builds the installers from the working tree and tests them in throwaway QEMU virtual machines of Ubuntu 26.04 LTS and Windows 11. It also builds the InayOS USB stick image in an Arch Linux virtual machine, and runs the InayOS installer from that image in scenarios. A commit or a release is not needed. It runs on a Linux host and only by hand.
 
-The Ubuntu cycle has passed on a real guest, image build included. Nothing has run on Windows: not the image build, the cycle, the Arch WSL checks or the Windows scenarios. The Arch image build with its glibc check, the USB stick build, the three Basics scenarios and the `gui-install` scenario have passed on a real guest, with the `last-pass` copy of screenshots, and so have the kept installed disk and kept encrypted disk and every other Arch scenario.
+The Ubuntu cycle has passed on a real guest, image build included. The Windows image build and every step of the Windows cycle, Arch WSL checks included, have run on a real guest. Its last run ended on one difference, an empty Start Menu folder that WSL leaves after removal, which the allowed-changes file now allows. The Windows scenarios have passed on a real guest. In `beside-windows`, the keyboard started Windows from rEFInd, and the click was checked by hand only. `fast-startup-on` ran on a hibernated Windows, not after a real Fast Startup shutdown. No run has needed the taskbar way to a minimized elevation prompt since it was added. The Arch image build with its glibc check, the USB stick build, the three Basics scenarios and the `gui-install` scenario have passed on a real guest, with the `last-pass` copy of screenshots, and so have the kept installed disk and kept encrypted disk and every other Arch scenario.
 
 ## Commands
 
@@ -78,13 +78,15 @@ The release file holds the Ubuntu cloud image build serial, the Arch cloud image
 
 4. It saves the `before` state lists.
 
-5. It runs `install`, then `verify`, and saves the `first-install` lists.
+5. It runs `install`, then `verify`, and saves the `first-install` lists. A clean Windows must restart after the arch-wsl module turns WSL on, so that module fails and asks for it. The cycle then restarts Windows, waits for its desktop, and runs `install` again before `verify`.
 
 6. It runs `install` again and saves the `second-install` lists. Any difference from the first install fails the cycle.
 
 7. It reads the module names with `list` and runs one `remove` with all of them, so the installer orders the removal.
 
 8. It saves the `after` lists. Any difference from `before` fails the cycle.
+
+On Windows, the cycle restarts the guest before it saves the `first-install`, `second-install` and `after` lists. Windows writes some settings, such as the taskbar's, only when the session ends, and removed programs leave their last files to the next start.
 
 On Windows, the cycle runs only the Windows installer through these steps. Its arch-wsl module creates the Arch WSL distribution on the first install, configures the same distribution again on later installs, and runs the Arch WSL installer in it on every install. The Windows installer runs with `INAYOS_ARCH_WSL_BINARY` set to a hook script, `lists/arch-wsl-hook.sh`. The hook saves the state lists of the distribution, then runs the fresh Arch WSL installer. The cycle also saves the state lists inside the distribution after each install and compares them. Before the Windows removal, it runs one Arch WSL `remove` with every Arch WSL module inside the distribution, and compares the lists after it with the lists the hook saved during the first install, before the Arch WSL installer first ran.
 
@@ -132,7 +134,7 @@ The desktop checks are:
 
 3. The user services `inayos-kanata-tray`, `inayos-kanata` and `inayos-handy` are active.
 
-4. PipeWire has a default output and a default microphone, and two seconds of `pw-record` from the microphone give at least half a second of sound. Every Linux guest has an Intel HD Audio controller with a `hda-duplex` codec, which `snd_hda_intel` drives as on most laptops; the host plays nothing and records silence.
+4. PipeWire has a default output and a default microphone, and two seconds of `pw-record` from the microphone give at least half a second of sound. Every guest has an Intel HD Audio controller with a `hda-duplex` codec, which `snd_hda_intel` drives as on most laptops; the host plays nothing and records silence.
 
 5. `plasma-org.kde.plasma.desktop-appletsrc` has one panel marked as the top bar and one marked as the dock by the default layout of `dotfiles/plasma`, each with that layout's widgets. A screenshot of the desktop is saved.
 
@@ -248,7 +250,7 @@ A third boot must unlock with the TPM again and keep a finished enrollment.
 
 ### The Windows scenarios
 
-The Windows scenarios start from a throwaway layer over the clean Windows image, with its UEFI variables and TPM state. Every boot, the USB stick's included, has the Windows guest's hardware: the Secure Boot firmware build with SMM, a TPM 2.0 from `swtpm`, a SATA disk, an `e1000e` network card and the standard VGA display. Linux names the disk `/dev/sda`. When no Windows image is built, the scenario stops and names the command that builds it.
+The Windows scenarios start from a throwaway layer over the clean Windows image, with its UEFI variables and TPM state. Every boot, the USB stick's included, has the Windows guest's hardware: the Secure Boot firmware build with SMM, a TPM 2.0 from `swtpm`, a SATA disk, an `e1000e` network card, the standard VGA display and the sound controller of every guest. Linux names the disk `/dev/sda`. When no Windows image is built, the scenario stops and names the command that builds it.
 
 The firmware of the Windows image has no Secure Boot keys enrolled, because the host has no tool that enrolls Microsoft's keys into an OVMF variable store. The firmware stays in Setup Mode with Secure Boot off, so the unsigned USB stick and Windows both boot, and the scenarios install with `secure_boot = false`.
 
@@ -258,14 +260,13 @@ Windows and InayOS accept the same key for the same user, so after each boot the
 
 Shrinking NTFS marks the volume for a check, so Windows checks its disk on its next boot and may restart afterwards. That restart follows the firmware's boot order into rEFInd, whose default entry starts InayOS. So before any boot through rEFInd, the scenario reads the number of the "Windows Boot Manager" entry with `efibootmgr` in InayOS, sets it as `BootNext`, powers off and boots. When InayOS answers, Windows restarted after its check, and the scenario sets `BootNext` again, up to three starts. When Windows answers, it shuts down with `shutdown /s /t 0`, and later boots of Windows do not restart. The layer keeps each listing as `efibootmgr-disk-check-<start>.txt`.
 
-Then it starts Windows from rEFInd twice:
+Then it starts Windows from rEFInd with keys. rEFInd gives the first nine entries of its first row the shortcut digits 1 to 9, and a digit starts its entry at once. The scenario boots, presses Up once a second for 15 seconds, which stops rEFInd's 20-second wait and moves nothing, saves `refind-key-<digit>.png`, and presses the digit. It starts with 1 and powers off and tries the next digit for each entry that starts InayOS, until one starts Windows.
 
-1. With keys. rEFInd gives the first nine entries of its first row the shortcut digits 1 to 9, and a digit starts its entry at once. The scenario boots, presses Up once a second for 15 seconds, which stops rEFInd's 20-second wait and moves nothing, saves `refind-key-<digit>.png`, and presses the digit. It starts with 1 and powers off and tries the next digit for each entry that starts InayOS, until one starts Windows.
-2. With a click, for the plan's open check that the pointer works in rEFInd on the test firmware and that a click on a firmware entry starts it. The scenario boots and moves the USB tablet's pointer once a second for 15 seconds in the bottom left corner. rEFInd's tags of the first row are 144 pixels wide, 152 pixels apart and centered on the screen, so their centers lie on the middle row of the screen, at the middle column plus a multiple of 76 pixels. The pointer visits each of those places. rEFInd draws its selection behind the tag under the pointer, so a place where the screen gains a change of at least 100 by 100 pixels against the screen with the pointer in the corner holds a tag. The scenario clicks the tag in the position of the entry that the digit found, saving `refind-click-pointer-on-windows.png` first. The click holds the button for 300 milliseconds, because rEFInd counts a click only when one of its polls sees the button held and a later one sees it released.
+The scenario does not click, because the guests' firmware, OVMF, has no mouse driver: rEFInd draws a pointer that never moves. The click was checked by hand on the disk of this scenario, with the `UsbMouseDxe.efi` driver of OpenCore copied into rEFInd's `drivers_x64` folder and a QEMU `usb-mouse`. Moving the mouse stopped rEFInd's wait and drew the selection behind the entry under the pointer, and a click on the Windows entry started Windows from its firmware entry.
 
-Each time Windows must answer SSH, and `scenario/windows/boot-current.ps1` must print that the firmware boot entry of this boot, `BootCurrent`, is "Windows Boot Manager", which shows that the firmware started Windows through `BootNext` without rEFInd. The layer keeps that output as `boot-current-<label>.txt`. Windows shuts down with `shutdown /s /t 0`. Last, rEFInd's default entry must start InayOS again, which fails when Windows put its own boot manager first in the firmware's boot order.
+Windows must answer SSH, and `scenario/windows/boot-current.ps1` must print that the firmware boot entry of this boot, `BootCurrent`, is "Windows Boot Manager", which shows that the firmware started Windows through `BootNext` without rEFInd. The layer keeps that output as `boot-current-<label>.txt`. Windows shuts down with `shutdown /s /t 0`. Last, rEFInd's default entry must start InayOS again, which fails when Windows put its own boot manager first in the firmware's boot order.
 
-`bitlocker-on` boots Windows and runs `scenario/windows/bitlocker-on.ps1`, which turns BitLocker on for `C:` with a TPM protector, encrypting the used space only, and waits up to an hour until `C:` is fully encrypted. It shuts Windows down with `shutdown /s /t 0`. `fast-startup-on` boots Windows, runs `scenario/windows/fast-startup-on.ps1`, which turns hibernation and Fast Startup on, and shuts Windows down with `shutdown /s /hybrid /t 0`: Windows uses Fast Startup only for a hybrid shutdown, and a plain `shutdown /s` is a full one.
+`bitlocker-on` boots Windows and runs `scenario/windows/bitlocker-on.ps1`, which turns BitLocker on for `C:` with a TPM protector, encrypting the used space only, and waits up to an hour until `C:` is fully encrypted. It shuts Windows down with `shutdown /s /t 0`. `fast-startup-on` boots Windows, runs `scenario/windows/fast-startup-on.ps1`, which turns hibernation and Fast Startup on, and hibernates Windows with `shutdown /h`. In this guest `shutdown /s /hybrid` does a full shutdown: Windows then records boot type `0x0`, not the `0x1` of Fast Startup. A hibernation leaves the Windows partition marked as hibernated, which is what the installer looks for, so the scenario checks that refusal but not a real Fast Startup shutdown.
 
 Both then boot the stick, wait until the stick's installer shows its keyboard screen, save the checksums of the disk's heads with `disk-heads.sh` as `hibernated-disk` does, and run the installer with the `beside-windows` answers. The installer must fail in its checks stage with a line that holds "Turn off BitLocker in Windows" or "Turn off Fast Startup in Windows" and "the disk is unchanged". The checks of `hibernated-disk` follow: no command in the installer's log writes to the disk, the checksums are unchanged and nothing of the disk is mounted. The installer's log counts `ntfsresize` without `--info` or `--no-action`, `ntfsfix` without `--no-action`, and the filesystem relabeling commands as writes. Then the scenario starts the installer built from the working tree in the Sway session, as `gui-install` does, presses Enter on the keyboard screen, and saves the disk screen, which gives the reason, as `bitlocker-disk-screen.png` or `fast-startup-disk-screen.png`, with the single-color check. The disk checks run once more after the screens read the disk.
 
@@ -300,11 +301,11 @@ The list scripts in `lists/` print the state of the guest as named lists. The li
 
 On Linux and inside the Arch WSL distribution, the lists are the installed packages, the enabled system and user services, and the user's groups. They also hold every folder, link and file under `/etc`, `/boot`, `/usr/local`, `/opt`, `/var/lib/flatpak` and the home folder, with the checksum of each file and the mode and owner of each folder and file. Other places, such as `/usr` and the rest of `/var`, are not listed.
 
-On Windows, the lists are the installed programs from the uninstall registry keys, the registry keys of the registry preferences and the fonts, the startup registry keys, and the taskbar auto-hide state. They also hold the user and machine environment variables, the Defender exclusions and the apps that Controlled Folder Access allows, the start mode of every service, and the WSL distributions. Last come every folder and file checksum of the user profile and of the Public and Default profiles.
+On Windows, the lists are the installed programs from the uninstall registry keys, the registry keys of the registry preferences and the fonts, the startup registry keys, and the taskbar auto-hide state. They also hold the user and machine environment variables, the Defender exclusions and the apps that Controlled Folder Access allows, the start mode of every service, and the WSL distributions. Last come every folder and file checksum of the user profile and of the Public and Default profiles. The virtual disks of WSL have no checksum there, because they are tens of gigabytes to read and any change of them is allowed. The copies of the per-user services that Windows starts at each logon are left out, because their names change each time.
 
 Package and program versions are not listed, because the installer upgrades packages and removal does not downgrade them.
 
-Each system has a file in `allowed-changes/` with the entries that may differ, such as caches and files that upgrades regenerate. Each line names a list, or `*` for every list, and a pattern in which `*` stands for any text. A line that starts with `removal` applies only to the removal comparison, so the second install still checks that entry. A difference outside that file fails the cycle and is printed.
+Each system has a file in `allowed-changes/` with the entries that may differ, such as caches and files that upgrades regenerate. Each line names a list, or `*` for every list, and a pattern in which `*` stands for any text. A line that starts with `removal` applies only to the removal comparison, so the second install still checks that entry. A line that starts with `install` applies only to the second install, so the removal still checks that entry. A difference outside that file fails the cycle and is printed.
 
 ## Installer input
 
@@ -312,7 +313,7 @@ Each system has a file in `allowed-changes/` with the entries that may differ, s
 
 On Linux, the installer runs over SSH in a pseudo-terminal of the guest. The xtask types the password at each `sudo` prompt and the answer at each question.
 
-On Windows, the installer runs unelevated in the logged-on desktop session, started by a scheduled task in a console window, with its output copied to a log file that the xtask reads over SSH. When the elevation prompt `consent.exe` is open, the xtask presses Alt+Y through QMP. It types the answers into the console through QMP. Both key paths have not run against a real guest yet.
+On Windows, the installer runs unelevated in the logged-on desktop session, started by a scheduled task in a console window, with its output copied to a log file that the xtask reads over SSH. When the elevation prompt `consent.exe` is open, the xtask presses Alt+Y through QMP. Windows opens the prompt minimized when another window just got keys, so after two presses without effect the xtask opens the last button of the taskbar first. A prompt still open after 10 minutes fails the step. The script `scenario/windows/type-answers.ps1` runs in the same console and writes each answer into the console's input, so an answer arrives even when a newly installed program opens a window that takes the keyboard.
 
 ## Hands-on mode
 

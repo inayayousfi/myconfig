@@ -74,7 +74,7 @@ It also deletes the links under earlier names that point into `~/dotfiles` at a 
 
 ### Virtual Machine Testing
 
-The [VM xtask](test/vm/README.md) builds the installers from the working tree and runs them in throwaway Ubuntu and Windows virtual machines, without a commit or release. The Ubuntu cycle passes on a real virtual machine. The Windows cycle has not run yet, and no guest runs the InayOS desktop profile.
+The [VM xtask](test/vm/README.md) builds the installers from the working tree and runs them in throwaway Ubuntu and Windows virtual machines, without a commit or release. The Ubuntu cycle passes on a real virtual machine, and every step of the Windows cycle has run on one. No guest runs the InayOS desktop profile.
 
 ## Features
 

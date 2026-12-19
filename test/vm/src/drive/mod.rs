@@ -59,6 +59,10 @@ pub enum DriveError {
         "a question went unanswered, so the installer skipped a module or kept something; the output is in {log}"
     )]
     Unanswered { log: PathBuf },
+    #[error(
+        "an elevation prompt stayed open although Yes was pressed; the output so far is in {log}"
+    )]
+    ConsentStuck { log: PathBuf },
     #[error("`{command}` failed with {status}; the output is in {log}")]
     Failed {
         command: String,

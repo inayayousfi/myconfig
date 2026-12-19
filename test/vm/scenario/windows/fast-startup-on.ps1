@@ -1,6 +1,6 @@
-# Turns hibernation and Fast Startup on. A hybrid shutdown afterwards hibernates the Windows
-# kernel session and leaves C: marked as hibernated, as the Shut down button does on a
-# machine with Fast Startup.
+# Turns hibernation and Fast Startup on. The scenario then hibernates Windows, which
+# leaves C: marked as hibernated, as the Shut down button does on a machine with Fast
+# Startup.
 
 $ErrorActionPreference = 'Stop'
 powercfg.exe /hibernate on

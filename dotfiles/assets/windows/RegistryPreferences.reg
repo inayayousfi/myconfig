@@ -12,13 +12,16 @@ Windows Registry Editor Version 5.00
 [HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced]
 "TaskbarAl"=dword:00000000
 "ShowTaskViewButton"=dword:00000001
-"TaskbarDa"=dword:00000000
 "TaskbarBadges"=dword:00000001
 "TaskbarFlashing"=dword:00000001
 "TaskbarGlomLevel"=dword:00000001
 "MMTaskbarGlomLevel"=dword:00000001
 "ShowSystrayDateTimeValueName"=dword:00000001
 "IsBatteryPercentageEnabled"=dword:00000001
+
+; Widgets policy. Windows refuses programs that change TaskbarDa, the value of its own switch.
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Dsh]
+"AllowNewsAndInterests"=dword:00000000
 
 ; Taskbar search
 [HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Search]

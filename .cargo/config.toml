@@ -1,2 +1,6 @@
 [alias]
-xtask = "run --quiet --package myconfig-xtask --"
+xtask = "run --quiet --package inayos-xtask --"
+
+# A clean Windows has no Visual C++ runtime, so the Windows programs carry it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

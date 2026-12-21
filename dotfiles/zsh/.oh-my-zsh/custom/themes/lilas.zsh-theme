@@ -2,7 +2,7 @@
 
 # Lilas prompt theme for Oh My Zsh.
 # Based on the bundled "refined" theme, with the colors of stylesheet.md at the
-# root of the myconfig repository: lilac for the folder, mint for the branch,
+# root of the InayOS repository: lilac for the folder, mint for the branch,
 # and the neon pink only for the prompt arrow and unsaved changes.
 
 setopt prompt_subst

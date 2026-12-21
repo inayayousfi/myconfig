@@ -10,15 +10,16 @@
 set -euo pipefail
 
 # Folders and files carry their mode and owner, because an undo that brings back the content
-# of a file but not its mode or owner leaves the machine changed.
+# of a file but not its mode or owner leaves the machine changed. The owner is numeric: find
+# asks systemd for the name of each one, which takes minutes in a full home folder.
 files() {
     local root=$1 modes
     [ -e "$root" ] || return 0
     # A path that disappears while the list is made is left out of the list.
-    find "$root" -xdev -type d -printf '%p\tdirectory %m %u:%g\n' 2>/dev/null || true
+    find "$root" -xdev -type d -printf '%p\tdirectory %m %U:%G\n' 2>/dev/null || true
     find "$root" -xdev -type l -printf '%p\tlink %l\n' 2>/dev/null || true
     modes=$(mktemp)
-    find "$root" -xdev -type f -printf '%p\t%m %u:%g\n' 2>/dev/null >"$modes" || true
+    find "$root" -xdev -type f -printf '%p\t%m %U:%G\n' 2>/dev/null >"$modes" || true
     { find "$root" -xdev -type f -print0 2>/dev/null || true; } \
         | { xargs -0 -r sha256sum 2>/dev/null || true; } \
         | sed -E 's/^\\?([0-9a-f]{64}) [ *](.*)$/\2\t\1/' \
@@ -26,10 +27,16 @@ files() {
     rm -f "$modes"
 }
 
+# `systemctl --state=enabled` fails when nothing is enabled, as for a user without services, so
+# awk picks the enabled ones and a real failure of systemctl still stops the script.
+enabled_services() {
+    systemctl "$@" list-unit-files --no-legend --plain | awk '$2 == "enabled" { print $1 }'
+}
+
 case ${1:-} in
     user)
         echo '## user-services'
-        systemctl --user list-unit-files --state=enabled --no-legend --plain | awk '{ print $1 }'
+        enabled_services --user
         echo '## groups'
         id -nG | tr ' ' '\n'
         ;;
@@ -46,7 +53,7 @@ case ${1:-} in
                 ;;
         esac
         echo '## system-services'
-        systemctl list-unit-files --state=enabled --no-legend --plain | awk '{ print $1 }'
+        enabled_services
         echo '## files'
         files /etc
         files /boot

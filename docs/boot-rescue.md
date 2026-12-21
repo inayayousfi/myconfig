@@ -6,7 +6,7 @@ The boot rescue watches each boot until a login screen or a desktop is up. When 
 
 ## The module
 
-The module needs `base` and `kde-plasma`, which installs and enables `plasmalogin.service`. It comes right after `kde-plasma` in the profile. Its footprint holds `curl` and `networkmanager`, whose `nm-online` the program runs.
+The module needs `base` and `kde-plasma`, which installs and enables `plasmalogin.service`. It comes after `boot-guard` in the profile. Its footprint holds `curl` and `networkmanager`, whose `nm-online` the program runs.
 
 ### Install
 
@@ -60,4 +60,4 @@ Claude also runs with `--remote-control "Boot rescue"`, so its session appears u
 
 When Claude cannot run, or after it ends, the console prints the start of the context and opens the user's login shell. In emergency mode the network is usually down, so the console usually opens the shell. When that shell ends, the console tries Claude again.
 
-The console cannot help with a failure before the system's own root file system starts, such as a missing root disk or a broken initramfs, because the program lives on that file system.
+The console cannot help with a failure before the system's own root file system starts, such as a missing root disk or a broken initramfs, because the program lives on that file system. The boot guard's "Previous system" entry in rEFInd covers those failures where the boot guard runs (see `docs/boot-guard.md`).

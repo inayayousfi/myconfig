@@ -1,4 +1,4 @@
--- Lilas: the Neovim colors of the stylesheet at the root of the myconfig
+-- Lilas: the Neovim colors of the stylesheet at the root of the InayOS
 -- repository. Window and float backgrounds stay transparent, so the terminal's
 -- see-through background shows behind the text.
 local p = {

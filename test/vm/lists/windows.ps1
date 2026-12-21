@@ -74,7 +74,13 @@ if ($settings -is [byte[]] -and $settings.Length -gt 8) {
 [Console]::Out.WriteLine('## environment')
 foreach ($scope in 'User', 'Machine') {
     $variables = [Environment]::GetEnvironmentVariables($scope)
-    foreach ($name in $variables.Keys) { Write-Entry "$scope\$name" $variables[$name] }
+    foreach ($name in $variables.Keys) {
+        if ($name -ne 'Path') { Write-Entry "$scope\$name" $variables[$name]; continue }
+        # One entry per folder, so a difference names the folder.
+        foreach ($folder in $variables[$name] -split ';') {
+            if ($folder) { Write-Entry "$scope\Path\$($folder.TrimEnd('\'))" }
+        }
+    }
 }
 
 # The Defender exclusions and the apps that Controlled Folder Access allows.
@@ -86,6 +92,8 @@ foreach ($kind in 'ExclusionPath', 'ExclusionProcess', 'ExclusionExtension', 'Co
 
 [Console]::Out.WriteLine('## services')
 foreach ($service in Get-CimInstance -ClassName Win32_Service) {
+    # Windows starts a copy of each per-user service at logon, under a name with a new ending.
+    if ($service.Name -match '^(.+)_[0-9a-f]+$' -and (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($Matches[1])")) { continue }
     Write-Entry $service.Name $service.StartMode
 }
 
@@ -107,7 +115,31 @@ $folders = New-Object System.Collections.Stack
 foreach ($root in $env:USERPROFILE, $env:PUBLIC, (Join-Path (Split-Path -Parent $env:USERPROFILE) 'Default')) {
     $folders.Push((Get-Item -LiteralPath $root -Force))
 }
-$sha256 = [System.Security.Cryptography.SHA256]::Create()
+# The files are hashed at the same time, because an installed system holds about 100,000.
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+
+public static class InayosFiles {
+    public static string[] Hash(string[] paths) {
+        var hashes = new string[paths.Length];
+        Parallel.For(0, paths.Length, i => {
+            try {
+                using (var stream = new FileStream(paths[i], FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete, 1 << 20))
+                using (var sha256 = SHA256.Create())
+                    hashes[i] = BitConverter.ToString(sha256.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+            } catch (Exception) {
+                hashes[i] = "unreadable";
+            }
+        });
+        return hashes;
+    }
+}
+'@
+$files = New-Object System.Collections.Generic.List[string]
 while ($folders.Count -gt 0) {
     $folder = $folders.Pop()
     Write-Entry $folder.FullName 'directory'
@@ -121,13 +153,13 @@ while ($folders.Count -gt 0) {
             }
             continue
         }
-        try {
-            $stream = [System.IO.File]::Open($child.FullName, 'Open', 'Read', 'ReadWrite, Delete')
-            try { $hash = ($sha256.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) -join '' }
-            finally { $stream.Dispose() }
-            Write-Entry $child.FullName $hash
-        } catch {
-            Write-Entry $child.FullName 'unreadable'
+        # The cycle allows any change of these disks, which are tens of gigabytes to read.
+        if ($child.FullName -like "$env:LOCALAPPDATA\wsl\*.vhdx" -or $child.FullName -like "$env:LOCALAPPDATA\Temp\*.vhdx") {
+            Write-Entry $child.FullName 'virtual disk'
+            continue
         }
+        $files.Add($child.FullName)
     }
 }
+$hashes = [InayosFiles]::Hash($files.ToArray())
+for ($i = 0; $i -lt $hashes.Length; $i++) { Write-Entry $files[$i] $hashes[$i] }

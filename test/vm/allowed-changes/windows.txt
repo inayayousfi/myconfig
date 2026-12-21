@@ -1,7 +1,8 @@
 # Changes that a Windows cycle allows between the state lists it compares.
 # Each line is `<list> <pattern>`. The list is a `## <list>` name of the state lists, or `*`
 # for every list. In the pattern, `*` stands for any text, `\` included.
-# A line that starts with `removal` applies only to the removal comparison.
+# A line that starts with `removal` applies only to the removal comparison, and one that starts
+# with `install` only to the second install.
 
 # The user registry hive and its logs, which Windows writes all the time.
 files C:\Users\tester\NTUSER.DAT*
@@ -19,6 +20,7 @@ files C:\Users\tester\AppData\Local\Microsoft\WinGet\State\*
 files C:\Users\tester\AppData\Local\Microsoft\WinGet\Cache
 files C:\Users\tester\AppData\Local\Microsoft\WinGet\Cache\*
 files C:\Users\tester\AppData\Local\Microsoft\PowerShell\*
+files C:\Users\tester\AppData\Local\Microsoft\TokenBroker\Cache\*
 files C:\Users\tester\AppData\Local\Microsoft\CLR_v4.0*
 files C:\Users\tester\AppData\Local\ConnectedDevicesPlatform\*
 files C:\Users\tester\AppData\Local\D3DSCache\*
@@ -42,6 +44,125 @@ files C:\Users\tester\AppData\Local\Packages\windows.*
 files C:\Users\tester\AppData\Local\Packages\Microsoft.AAD.BrokerPlugin_*
 files C:\Users\tester\AppData\Local\Packages\Microsoft.DesktopAppInstaller_*\LocalState\*
 
+# The windows that Windows Terminal had open.
+files C:\Users\tester\AppData\Local\Packages\Microsoft.WindowsTerminal_*\LocalState\state.json
+
+# Logs, databases and caches that Windows, OneDrive, Docker Desktop and PowerToys write while
+# they run.
+files C:\Users\Default\NTUSER.DAT*
+files C:\Users\Default\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Windows PowerShell\*
+files C:\Users\tester\AppData\LocalLow\Microsoft\CryptnetUrlCache\*
+files C:\Users\tester\AppData\Local\Comms
+files C:\Users\tester\AppData\Local\Comms\*
+files C:\Users\tester\AppData\Local\Microsoft\Internet Explorer\*
+files C:\Users\tester\AppData\Local\Microsoft\OneDrive\*
+files C:\Users\tester\AppData\Local\Microsoft\Vault\*
+files C:\Users\tester\AppData\Local\Microsoft\WindowsApps\*
+files C:\Users\tester\AppData\Local\Microsoft\PowerToys
+files C:\Users\tester\AppData\Local\Microsoft\PowerToys\*
+files C:\Users\tester\AppData\Local\Microsoft\Terminal Server Client
+files C:\Users\tester\AppData\Local\Microsoft\Terminal Server Client\*
+files C:\Users\tester\AppData\Local\Microsoft\VSApplicationInsights
+files C:\Users\tester\AppData\Local\Microsoft\VSApplicationInsights\*
+files C:\Users\tester\AppData\Local\Microsoft\VisualStudio
+files C:\Users\tester\AppData\Local\Microsoft\VisualStudio\*
+files C:\Users\tester\AppData\Local\Microsoft\WinGet\KeyboardShortcuts
+files C:\Users\tester\AppData\Local\Microsoft\WinGet\KeyboardShortcuts\*
+files C:\Users\tester\AppData\Local\PeerDistRepub
+files C:\Users\tester\AppData\Local\PeerDistRepub\*
+files C:\Users\tester\AppData\Local\Publishers\*
+files C:\Users\tester\AppData\Local\Docker
+files C:\Users\tester\AppData\Local\Docker\*
+files C:\Users\tester\AppData\Local\docker-secrets-engine
+files C:\Users\tester\AppData\Local\docker-secrets-engine\*
+files C:\Users\tester\AppData\Roaming\Docker
+files C:\Users\tester\AppData\Roaming\Docker\*
+files C:\Users\tester\AppData\Roaming\Microsoft\Spelling
+files C:\Users\tester\AppData\Roaming\Microsoft\Spelling\*
+files C:\Users\tester\AppData\Roaming\Microsoft\Windows\Themes\*
+files C:\Users\tester\AppData\Roaming\Visual Studio Setup
+files C:\Users\tester\AppData\Roaming\Visual Studio Setup\*
+files C:\Users\tester\.docker
+files C:\Users\tester\.docker\*
+files C:\Users\tester\.config\cagent
+files C:\Users\tester\.config\cagent\*
+
+# The folders that Windows makes for an app package when the user first gets the package, and
+# the logs of Windows' own apps.
+files C:\Users\tester\AppData\Local\Packages\*_8wekyb3d8bbwe
+files C:\Users\tester\AppData\Local\Packages\*_cw5n1h2txyewy
+files C:\Users\tester\AppData\Local\Packages\*_yxz26nhyzhsrt
+files C:\Users\tester\AppData\Local\Packages\*\AC
+files C:\Users\tester\AppData\Local\Packages\*\AppData
+files C:\Users\tester\AppData\Local\Packages\*\LocalCache
+files C:\Users\tester\AppData\Local\Packages\*\LocalState
+files C:\Users\tester\AppData\Local\Packages\*\RoamingState
+files C:\Users\tester\AppData\Local\Packages\*\Settings
+files C:\Users\tester\AppData\Local\Packages\*\SystemAppData
+files C:\Users\tester\AppData\Local\Packages\*\TempState
+files C:\Users\tester\AppData\Local\Packages\*\LocalState\DiagOutputDir
+files C:\Users\tester\AppData\Local\Packages\*\LocalState\DiagOutputDir\*
+files C:\Users\tester\AppData\Local\Packages\*\LocalState\FeedSessions
+files C:\Users\tester\AppData\Local\Packages\*\LocalState\FeedSessions\*
+files C:\Users\tester\AppData\Local\Packages\*\LocalState\Logs\*
+files C:\Users\tester\AppData\Local\Packages\*\LocalState\ims.dat
+
+# Windows Terminal writes its default settings again after removal deletes those of InayOS.
+removal files C:\Users\tester\AppData\Local\Packages\Microsoft.WindowsTerminal_*\LocalState\settings.json
+
+# What the uninstallers of the installed programs leave, and folders that stay empty.
+removal files C:\Users\tester\.config
+removal files C:\Users\tester\.gitconfig
+removal files C:\Users\tester\.local
+removal files C:\Users\tester\.local\bin
+removal files C:\Users\tester\Documents\PowerShell
+removal files C:\Users\tester\Documents\PowerShell\Modules
+removal files C:\Users\tester\AppData\Local\Microsoft\PowerShell
+removal files C:\Users\tester\AppData\Local\Microsoft\Windows Terminal
+removal files C:\Users\tester\AppData\Local\Microsoft\Windows Terminal\Fragments
+removal files C:\Users\tester\AppData\Local\Microsoft\Windows Terminal\Fragments\Microsoft.WSL
+removal files C:\Users\tester\AppData\Local\Package Cache
+removal files C:\Users\tester\AppData\Local\Package Cache\*
+removal files C:\Users\tester\AppData\Local\Programs
+removal files C:\Users\tester\AppData\Local\Programs\Python
+removal files C:\Users\tester\AppData\Local\Programs\Python\Launcher
+removal files C:\Users\tester\AppData\Local\Programs\Python\Launcher\*
+removal files C:\Users\tester\AppData\Local\Programs\Python\Python313
+removal files C:\Users\tester\AppData\Local\Programs\Python\Python313\Lib
+removal files C:\Users\tester\AppData\Local\Programs\Python\Python313\Lib\site-packages
+removal files C:\Users\tester\AppData\Roaming\Microsoft\Installer
+removal files C:\Users\tester\AppData\Roaming\Microsoft\Installer\*
+removal files C:\Users\tester\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\docker-desktop
+removal files C:\Users\tester\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\*-subsystem
+
+# Programs that the installed ones brought with them and leave behind.
+removal programs Microsoft Visual C++ 20*
+removal programs Microsoft Visual Studio Installer
+removal programs Python Launcher
+removal environment User\Path\C:\Users\tester\AppData\Local\Programs\Python\Launcher
+
+# The Windows features that WSL turns on, which stay on after WSL is gone, and services that
+# the uninstallers of LibreOffice and Visual Studio leave.
+removal services HgClientService
+removal services IsoEnvBroker
+removal services IsoSessionCore
+removal services IsolationSession
+removal services PlutonQcService
+removal services hns
+removal services nvagent
+removal services perceptionsimulation
+removal services vmcompute
+removal services vmms
+removal services wuappupsvc
+removal services LibreOfficeMaintenance
+removal services VSInstallerElevationService
+
+# Empty registry keys, which remain when removal deletes the values that InayOS set in them.
+removal registry HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Dsh
+removal registry HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient
+removal registry HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Explorer
+removal registry HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings
+
 # Files that a running Claude Code rewrites.
 files C:\Users\tester\.claude\plugins\store\*.json
 
@@ -51,9 +172,31 @@ files C:\Users\tester\.claude\plugins\store\*.json
 files C:\Users\tester\AppData\Local\wsl
 files C:\Users\tester\AppData\Local\wsl\*
 
+# What Windows adds by itself over time: a database of compatibility fixes for programs that
+# InayOS does not install, an empty policy key of BranchCache, and an empty folder of the media
+# player.
+programs Microsoft Windows Application Compatibility Fix Database
+registry HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\PeerDist
+files C:\Users\tester\AppData\Local\Microsoft\Media Player\Transcoded Files Cache
+
 # Values that Explorer writes by itself.
 registry HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarStateLastRun
 
+# What Windows Search notes about the installed and used programs.
+registry HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Search\InstalledWin32AppsRevision
+registry HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Search\InstalledPackagedAppsRevision
+registry HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Search\SnrBundleVersion
+registry HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Search\JumplistData
+registry HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Search\JumplistData\*
+
 # The installer's own record of what it changed.
-files C:\Users\tester\AppData\Local\myconfig\state
-files C:\Users\tester\AppData\Local\myconfig\state\*
+files C:\Users\tester\AppData\Local\inayos\state
+files C:\Users\tester\AppData\Local\inayos\state\*
+
+# The log of the script that starts Arch WSL, which grows at each logon. Removal deletes it.
+install files C:\Users\tester\AppData\Local\inayos\wsl-autostart.log
+
+# The fonts of Windows Terminal, which each of its versions registers under a new name, and a
+# console key that Windows makes by itself.
+registry HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\Fonts\Microsoft.WindowsTerminal_*
+registry HKEY_CURRENT_USER\Console\%%Startup

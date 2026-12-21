@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use myconfig_interface::UNANSWERED;
+use inayos_interface::UNANSWERED;
 
 pub use desktop::Desktop;
 pub use terminal::Terminal;
@@ -59,6 +59,10 @@ pub enum DriveError {
         "a question went unanswered, so the installer skipped a module or kept something; the output is in {log}"
     )]
     Unanswered { log: PathBuf },
+    #[error(
+        "an elevation prompt stayed open although Yes was pressed; the output so far is in {log}"
+    )]
+    ConsentStuck { log: PathBuf },
     #[error("`{command}` failed with {status}; the output is in {log}")]
     Failed {
         command: String,

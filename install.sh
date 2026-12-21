@@ -2,16 +2,17 @@
 # Installs the myconfig binary for this Linux platform and opens it.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/inayayousfi/myconfig/main/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/inayayousfi/myconfig/main/install.sh | bash -s -- cachyos
-#   curl -fsSL https://raw.githubusercontent.com/inayayousfi/myconfig/main/install.sh | bash -s -- cachyos install
+#   curl -fsSL https://raw.githubusercontent.com/inayayousfi/myconfig/cachyos/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/inayayousfi/myconfig/cachyos/install.sh | bash -s -- cachyos
+#   curl -fsSL https://raw.githubusercontent.com/inayayousfi/myconfig/cachyos/install.sh | bash -s -- cachyos install
 #
 # The first argument may name the platform (cachyos, arch-wsl, ubuntu-devbox). Every
 # other argument goes to the binary; with none, the binary opens its screen.
 
 set -euo pipefail
 
-RELEASE_URL="${MYCONFIG_RELEASE_URL:-https://github.com/inayayousfi/myconfig/releases/latest/download}"
+# v0.53.1 is the last release with the CachyOS profile; later ones are InayOS.
+RELEASE_URL="${MYCONFIG_RELEASE_URL:-https://github.com/inayayousfi/myconfig/releases/download/v0.53.1}"
 BINARY="${HOME}/.local/bin/myconfig"
 
 log() {

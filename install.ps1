@@ -3,15 +3,16 @@
     Installs the myconfig binary for Windows Workstation and opens it.
 .DESCRIPTION
     Usage:
-        irm https://raw.githubusercontent.com/inayayousfi/myconfig/main/install.ps1 | iex
-        & ([scriptblock]::Create((irm https://raw.githubusercontent.com/inayayousfi/myconfig/main/install.ps1))) install
+        irm https://raw.githubusercontent.com/inayayousfi/myconfig/cachyos/install.ps1 | iex
+        & ([scriptblock]::Create((irm https://raw.githubusercontent.com/inayayousfi/myconfig/cachyos/install.ps1))) install
 
     Every argument goes to the binary; with none, the binary opens its screen.
 #>
 
 $ErrorActionPreference = 'Stop'
 
-$ReleaseUrl = if ($env:MYCONFIG_RELEASE_URL) { $env:MYCONFIG_RELEASE_URL } else { 'https://github.com/inayayousfi/myconfig/releases/latest/download' }
+# v0.53.1 is the last release with the CachyOS profile; later ones are InayOS.
+$ReleaseUrl = if ($env:MYCONFIG_RELEASE_URL) { $env:MYCONFIG_RELEASE_URL } else { 'https://github.com/inayayousfi/myconfig/releases/download/v0.53.1' }
 $Asset = 'myconfig-windows-x86_64-pc-windows-msvc.exe'
 $InstallDir = Join-Path $env:LOCALAPPDATA 'myconfig'
 $Binary = Join-Path $InstallDir 'myconfig.exe'

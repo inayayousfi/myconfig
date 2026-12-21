@@ -13,13 +13,13 @@ Each install script downloads the binary for your platform from the latest relea
 Run this after completing the CachyOS graphical installer, inside the Arch WSL distribution, or on Ubuntu:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/inayayousfi/myconfig/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/inayayousfi/myconfig/cachyos/install.sh | bash
 ```
 
 The script detects the platform and asks you to confirm it. To name it yourself, pass `cachyos`, `arch-wsl`, or `ubuntu-devbox`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/inayayousfi/myconfig/main/install.sh | bash -s -- cachyos
+curl -fsSL https://raw.githubusercontent.com/inayayousfi/myconfig/cachyos/install.sh | bash -s -- cachyos
 ```
 
 The binary is kept as `~/.local/bin/myconfig`.
@@ -33,7 +33,7 @@ When the GitHub CLI or Tailscale is logged out, the Linux installers offer to lo
 ### Windows Workstation (PowerShell)
 
 ```powershell
-irm https://raw.githubusercontent.com/inayayousfi/myconfig/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/inayayousfi/myconfig/cachyos/install.ps1 | iex
 ```
 
 The binary is kept as `%LOCALAPPDATA%\myconfig\myconfig.exe`, and that folder is added to your user `PATH`. The script also sets PowerShell's `ExecutionPolicy` to `RemoteSigned` for the current user when it is stricter, so the installed PowerShell profile can load.

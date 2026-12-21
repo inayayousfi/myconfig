@@ -10,7 +10,7 @@ The project is moving away from shell scripts. Write new installer logic, toolin
 
 ## Branches
 
-`main` holds the CachyOS profile and `inayos` holds the InayOS Arch profile. They share most of their code. A commit on `main` that changes something `inayos` also has, such as a shared module, a config package or a document, goes to `inayos` too: cherry-pick it, and where it conflicts, adapt the change to how `inayos` does that part. Push the two branches only once both pass the verification commands below. (Remove this section when `inayos` merges into `main`, because it will no longer apply.)
+This `cachyos` branch is temporary. It keeps the CachyOS profile of the machine that runs it until that machine moves to InayOS, which `main` holds. Accept only small fixes that keep this machine working. New features and large changes go to `main`.
 
 ## Source and deployed state
 

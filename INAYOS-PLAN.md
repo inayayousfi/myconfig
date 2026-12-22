@@ -295,6 +295,7 @@ Scenarios:
   - A wiped TPM: the recovery prompt shows through bootvine, and the recovery key unlocks.
   - Hibernate and resume, with and without encryption.
   - The USB stick refuses to write to a hibernated disk.
+  - Suspend with `s2idle` and with `deep`, hybrid sleep with a power cut, and suspend then hibernate, on a plain and an encrypted disk: the session keeps running.
 - **Windows and life cycle**
   - Install next to Windows 11: both boot, and Windows starts through its firmware entry.
   - BitLocker on, and Fast Startup on: the installer stops with instructions.
@@ -302,13 +303,6 @@ Scenarios:
   - Arch news shows before an update.
   - The snapshot cleanup keeps its limit.
   - A rollback from the repair workspace boots the earlier system with its kernel.
-
-## Checks before building
-
-These are unknowns that sources and local tests could not settle. Each needs a VM, and its result can change the design.
-
-- That rootless Docker can be enabled in installer mode and starts at first boot.
-- That sd-encrypt's console password agent does not disturb bootvine's screen when the recovery prompt shows.
 
 ## Proposed order of work
 

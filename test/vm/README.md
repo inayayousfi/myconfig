@@ -134,9 +134,11 @@ The desktop checks are:
 
 3. The user services `inayos-kanata-tray`, `inayos-kanata` and `inayos-handy` are active.
 
-4. PipeWire has a default output and a default microphone, and two seconds of `pw-record` from the microphone give at least half a second of sound. Every guest has an Intel HD Audio controller with a `hda-duplex` codec, which `snd_hda_intel` drives as on most laptops; the host plays nothing and records silence.
+4. The user's `docker.service` is active, and `docker info` reports the rootless security option.
 
-5. `plasma-org.kde.plasma.desktop-appletsrc` has one panel marked as the top bar and one marked as the dock by the default layout of `dotfiles/plasma`, each with that layout's widgets. A screenshot of the desktop is saved.
+5. PipeWire has a default output and a default microphone, and two seconds of `pw-record` from the microphone give at least half a second of sound. Every guest has an Intel HD Audio controller with a `hda-duplex` codec, which `snd_hda_intel` drives as on most laptops; the host plays nothing and records silence.
+
+6. `plasma-org.kde.plasma.desktop-appletsrc` has one panel marked as the top bar and one marked as the dock by the default layout of `dotfiles/plasma`, each with that layout's widgets. A screenshot of the desktop is saved.
 
 The scenarios are:
 
@@ -163,6 +165,8 @@ The scenarios are:
 - `secure-boot` and `broken-kernel` test the boot chain. They are described below.
 
 - `encrypted`, `tpm-wiped`, `hibernate`, `hibernate-encrypted`, `hibernated-disk` and `firmware-db-update` test encryption, hibernation and the hibernation lock. They are described below.
+
+- `suspend`, `suspend-deep`, `hybrid-sleep` and `suspend-then-hibernate` test sleep on the plain kept disk, and the same names ending in `-encrypted` on the kept encrypted disk. They are described below.
 
 - `beside-windows`, `bitlocker-on` and `fast-startup-on` test the install beside Windows. They are described below.
 
@@ -228,7 +232,7 @@ It powers off and boots again, checks the TPM unlock and the enrollment once mor
 
 `tpm-wiped` starts from the kept encrypted disk with an empty TPM state. It waits 45 seconds, past the firmware and rEFInd's wait, then until two screendumps 5 seconds apart are the same and not a single color, or 150 seconds pass. The guest must not answer SSH meanwhile. It saves the screen as `recovery-prompt-<attempt>.png` and types the kept recovery key and Enter through QMP. When SSH does not answer within three minutes, it waits and types again, up to three times, because each volume can ask for the key. Then it checks that both volumes are open.
 
-`hibernate` starts from the plain kept disk, and `hibernate-encrypted` from the kept encrypted disk, where it first checks the TPM unlock and waits for `inayos-guard-boot.service`, then powers off and boots again. With the TPM, the firmware gave the first boot after the install a memory map in which an ACPI data region sat 12 KiB lower than in later boots, and a resume refuses an image made under another memory map; hibernating from the second boot resumed. Both wait until `/home/swapfile` is an active swap, start `sleep 100000.<number>` outside the SSH session, and note its pid and the boot id. They run `sudo systemctl hibernate` and wait up to ten minutes for QEMU to stop. They boot again and check that the boot id and the marker's pid are unchanged, which only a resume gives, and that the `HibernateLocation` firmware variable is gone. Before hibernating they save the kernel's memory map lines from `dmesg` to `memory-map-hibernated.txt` in the layer, and after a fresh boot instead of a resume to `memory-map-fresh-boot.txt`, so a failed layer shows what moved.
+`hibernate` starts from the plain kept disk, and `hibernate-encrypted` from the kept encrypted disk, where it first checks the TPM unlock and waits for `inayos-guard-boot.service`, then powers off and boots again. With the TPM, the firmware gave the first boot after the install a memory map in which an ACPI data region sat 12 KiB lower than in later boots, and a resume refuses an image made under another memory map; hibernating from the second boot resumed. Both wait until `/home/swapfile` is an active swap, start `sleep 100000.<number>` outside the SSH session, and note its pid and the boot id. They run `sudo systemctl hibernate` and wait up to ten minutes for QEMU to stop. They boot again and check that the boot id and the marker's pid are unchanged, which only a resume gives, and that the `HibernateLocation` firmware variable is gone. Before hibernating they save the kernel's memory map lines from `dmesg` to `memory-map-hibernated.txt` in the layer, and after a fresh boot instead of a resume to `memory-map-fresh-boot.txt`, so a failed layer shows what moved. After such a fresh boot they also save the journal lines about the image, from both boots, to `resume-journal.txt`.
 
 `hibernated-disk` starts from the plain kept disk and hibernates as `hibernate` does. It then boots the USB stick on the same layer. The live system must see the `HibernateLocation` variable, which it keeps only when the stick's systemd does not clear it at boot. The scenario saves the SHA-256 of the first MiB of the disk and of each partition and of the last MiB of the disk, which hold the partition tables and the superblocks. A script that the scenario copies into the live system as `/root/disk-heads.sh` computes them.
 
@@ -247,6 +251,18 @@ Then it powers off, boots the installed disk and checks that it resumed.
 3. Both volumes have a finished enrollment, each with a PCR 7 keyslot that was not there before.
 
 A third boot must unlock with the TPM again and keep a finished enrollment.
+
+### The sleep scenarios
+
+The guest offers the suspend modes `s2idle` and `deep`. The laptop offers only `s2idle`. Each sleep scenario starts from a kept disk. On the encrypted disk it first checks the TPM unlock and waits for `inayos-guard-boot.service`, then powers off and boots again, as `hibernate-encrypted` does. It runs the desktop checks, then writes `/etc/systemd/sleep.conf.d/inayos-test.conf` with the scenario's `MemorySleepMode` and `HibernateDelaySec=60s`. The scenarios that hibernate wait until `/home/swapfile` is an active swap. Every scenario starts the marker process of `hibernate`, and notes the boot id and the pids of `plasmashell` and `kwin_wayland`. It starts the sleep with `systemd-run` three seconds later, so that the SSH call ends first.
+
+- `suspend` suspends with `s2idle`. The scenario waits until SSH stops answering and lets the guest sleep 30 seconds. It then presses the power button through QMP, because a key does not wake an `s2idle` guest.
+- `suspend-deep` suspends with `deep`. The scenario waits until QEMU reports the guest `suspended`, lets it sleep 30 seconds, then presses Shift until SSH answers.
+- In both, the boot id and the marker's pid must be unchanged. The kernel log must show the last suspend in that mode lasting at least 20 seconds, so nothing woke the guest before the press.
+- `hybrid-sleep` runs `systemctl hybrid-sleep` with `deep`, wakes the guest with Shift and checks it as `suspend-deep` does. It then sleeps again and stops QEMU with its `quit` command while the guest sleeps. The guest cannot tell this from a power cut. `quit` writes out the disk changes that QEMU still holds, as a real disk writes its cache before sleeping. When QEMU is killed instead, the kernel finds the memory image corrupt. The scenario boots again and checks the resume as `hibernate` does.
+- `suspend-then-hibernate` runs `systemctl suspend-then-hibernate` with `deep`. The clock alarm that systemd sets for the end of the delay does not wake a QEMU guest, so the scenario presses Shift 90 seconds after the guest fell asleep. The guest must then hibernate within ten minutes, and the scenario checks the resume as `hibernate` does. Nothing tests the wake-up from the clock alarm itself.
+
+After each wake-up and resume, `plasmashell` and `kwin_wayland` must keep their pids. The user services of the desktop checks and `docker.service` must be active again. A screenshot is saved as `woke.png` or `resumed.png`.
 
 ### The Windows scenarios
 

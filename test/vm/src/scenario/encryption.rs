@@ -82,6 +82,16 @@ pub(super) struct Marker {
     boot_id: String,
 }
 
+impl Marker {
+    pub(super) fn pid(&self) -> &str {
+        &self.pid
+    }
+
+    pub(super) fn boot_id(&self) -> &str {
+        &self.boot_id
+    }
+}
+
 /// The TPM2 tokens of one LUKS volume.
 pub(super) struct Volume {
     device: String,
@@ -370,8 +380,14 @@ impl Scenario {
         let pid = user.run(&format!("pgrep -fx 'sleep {}' || true", marker.argument))?;
         if boot_id.trim() != marker.boot_id || pid.trim() != marker.pid {
             self.save_memory_map(user, "fresh-boot")?;
+            // The kernel and systemd lines about the image, from the boot that wrote it and
+            // from this one, which tell why it was not resumed.
+            let journal = user.run(&sudo(
+                "sh -c 'for boot in -1 0; do echo == boot $boot; journalctl -b $boot -o short-unix --no-pager --grep \"PM: |hibernat|resume|swsusp|Image\" || true; done'",
+            ))?;
+            self.write("resume-journal.txt", &journal)?;
             return Err(StepError::Check(format!(
-                "the system started fresh instead of resuming: boot id {} and marker pid {:?}, before hibernating {} and {}; the memory maps of both boots are in the layer",
+                "the system started fresh instead of resuming: boot id {} and marker pid {:?}, before hibernating {} and {}; the memory maps of both boots and resume-journal.txt are in the layer",
                 boot_id.trim(),
                 pid.trim(),
                 marker.boot_id,

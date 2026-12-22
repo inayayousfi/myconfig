@@ -35,6 +35,7 @@ mod installed;
 mod maintenance;
 mod maintenance_checks;
 mod rollback;
+mod suspend;
 mod test_repository;
 mod windows;
 mod windows_checks;
@@ -185,6 +186,28 @@ pub enum Name {
     /// outputs, plugs the second display in, unplugs it and plugs it in again, and checks
     /// that each display gets its top bar and dock and that Plasma and KWin keep running.
     Displays,
+    /// Starts from the installed disk of the last passed blank-disk run, logs in, suspends
+    /// with s2idle as the laptop does, wakes the guest with the power button, and checks that
+    /// the session and the user services kept running.
+    Suspend,
+    /// Like suspend, from the kept encrypted disk.
+    SuspendEncrypted,
+    /// Like suspend, with the deep mode, ACPI S3, and a key press to wake the guest.
+    SuspendDeep,
+    /// Like suspend-deep, from the kept encrypted disk.
+    SuspendDeepEncrypted,
+    /// Starts from the installed disk of the last passed blank-disk run, wakes from a hybrid
+    /// sleep with a key press, then cuts the power during a second one, and checks that the
+    /// next start resumes.
+    HybridSleep,
+    /// Like hybrid-sleep, from the kept encrypted disk.
+    HybridSleepEncrypted,
+    /// Starts from the installed disk of the last passed blank-disk run, runs
+    /// suspend-then-hibernate, wakes the guest with a key press after the delay, and checks
+    /// that it hibernates and that the next start resumes.
+    SuspendThenHibernate,
+    /// Like suspend-then-hibernate, from the kept encrypted disk.
+    SuspendThenHibernateEncrypted,
 }
 
 impl Name {
@@ -196,6 +219,14 @@ impl Name {
             Name::GuiInstall => "gui-install",
             Name::Wifi => "wifi",
             Name::Displays => "displays",
+            Name::Suspend => "suspend",
+            Name::SuspendEncrypted => "suspend-encrypted",
+            Name::SuspendDeep => "suspend-deep",
+            Name::SuspendDeepEncrypted => "suspend-deep-encrypted",
+            Name::HybridSleep => "hybrid-sleep",
+            Name::HybridSleepEncrypted => "hybrid-sleep-encrypted",
+            Name::SuspendThenHibernate => "suspend-then-hibernate",
+            Name::SuspendThenHibernateEncrypted => "suspend-then-hibernate-encrypted",
             Name::SecureBoot => "secure-boot",
             Name::BrokenKernel => "broken-kernel",
             Name::Encrypted => "encrypted",
@@ -235,7 +266,15 @@ impl Name {
             | Name::SnapshotCleanup
             | Name::Rollback
             | Name::RollbackEncrypted
-            | Name::Displays => self
+            | Name::Displays
+            | Name::Suspend
+            | Name::SuspendEncrypted
+            | Name::SuspendDeep
+            | Name::SuspendDeepEncrypted
+            | Name::HybridSleep
+            | Name::HybridSleepEncrypted
+            | Name::SuspendThenHibernate
+            | Name::SuspendThenHibernateEncrypted => self
                 .starts_from()
                 .expect("these scenarios start from a kept disk")
                 .boot(),
@@ -257,11 +296,19 @@ impl Name {
             | Name::ArchNews
             | Name::SnapshotCleanup
             | Name::Rollback
-            | Name::Displays => Some(Kept::Plain),
+            | Name::Displays
+            | Name::Suspend
+            | Name::SuspendDeep
+            | Name::HybridSleep
+            | Name::SuspendThenHibernate => Some(Kept::Plain),
             Name::TpmWiped
             | Name::HibernateEncrypted
             | Name::FirmwareDbUpdate
-            | Name::RollbackEncrypted => Some(Kept::Encrypted),
+            | Name::RollbackEncrypted
+            | Name::SuspendEncrypted
+            | Name::SuspendDeepEncrypted
+            | Name::HybridSleepEncrypted
+            | Name::SuspendThenHibernateEncrypted => Some(Kept::Encrypted),
             Name::BlankDisk
             | Name::ReinstallKeepHome
             | Name::ShrinkExt4
@@ -694,6 +741,18 @@ impl Scenario {
                 let user = self.boot_installed()?;
                 self.check_desktop(&user)?;
                 self.check_displays(&user)
+            }
+            Name::Suspend
+            | Name::SuspendEncrypted
+            | Name::SuspendDeep
+            | Name::SuspendDeepEncrypted
+            | Name::HybridSleep
+            | Name::HybridSleepEncrypted
+            | Name::SuspendThenHibernate
+            | Name::SuspendThenHibernateEncrypted => {
+                let (kind, encrypted) =
+                    suspend::sleep_of(name).expect("every sleep scenario has its sleep");
+                self.sleep_scenario(kind, encrypted)
             }
             Name::Wifi => {
                 let live = self.boot_live()?;
@@ -1301,6 +1360,20 @@ impl Scenario {
                 run_succeeds(
                     user,
                     "systemctl --user is-active --quiet inayos-kanata-tray.service inayos-kanata.service inayos-handy.service",
+                )
+            },
+        )?;
+
+        // Rootless Docker is enabled at install, when no user session runs, and must start
+        // with the first session.
+        println!("vm: checking rootless Docker");
+        self.wait_until(
+            "the user's docker.service is active and docker info reports rootless",
+            DESKTOP_TIMEOUT,
+            || {
+                run_succeeds(
+                    user,
+                    "systemctl --user is-active --quiet docker.service && docker info --format '{{json .SecurityOptions}}' | grep -q rootless",
                 )
             },
         )?;

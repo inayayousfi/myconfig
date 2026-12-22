@@ -51,6 +51,9 @@ pub struct Machine {
     pub media: Media,
     /// 1, or 2 for a guest tested with a second display.
     pub displays: u8,
+    /// Whether the guest offers the `deep` suspend mode, ACPI S3. Without it, `s2idle` is the
+    /// only mode, as on the laptop.
+    pub deep_sleep: bool,
     /// The host file that receives the guest's first serial port, which image installers
     /// use to report their progress.
     pub serial: Option<PathBuf>,
@@ -72,6 +75,9 @@ impl Machine {
             args.push(["-machine", "q35,accel=kvm"]);
         }
         // The host CPU model carries the AMD-V or VT-x flag, which WSL in Windows needs.
+        if !self.deep_sleep {
+            args.push(["-global", "ICH9-LPC.disable_s3=1"]);
+        }
         args.push(["-cpu", "host", "-smp", &CPUS.to_string()]);
         args.push(["-m", &self.os.memory_mib().to_string()]);
         args.push_path(
@@ -233,6 +239,7 @@ mod tests {
             sockets: Sockets::in_dir(Path::new("/state/run")),
             media: Media::default(),
             displays: 1,
+            deep_sleep: true,
             serial: None,
         }
     }

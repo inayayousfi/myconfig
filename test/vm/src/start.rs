@@ -142,6 +142,7 @@ pub fn start(options: Options, repository: &Path) -> Result<Started, StartError>
         sockets,
         media: Media::default(),
         displays,
+        deep_sleep: true,
         serial: None,
     };
     println!("vm: starting {os} from {}", layer.dir().display());

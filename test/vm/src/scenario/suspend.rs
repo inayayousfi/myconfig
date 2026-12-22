@@ -1,6 +1,6 @@
 //! The steps of the sleep scenarios: suspend with `s2idle`, as the laptop does, or with
 //! `deep`, hybrid sleep, and suspend then hibernate, each on the plain and the encrypted kept
-//! disk. The guest offers both suspend modes, so systemd's `MemorySleepMode` picks one.
+//! disk. systemd's `MemorySleepMode` picks the suspend mode.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -57,9 +57,8 @@ pub(super) enum Kind {
     /// Writes the memory image, then suspends with `deep`, so a power cut while asleep resumes
     /// from the image. `deep` lets QEMU report the moment the guest is asleep.
     Hybrid,
-    /// Suspends with `deep`, and hibernates once it wakes after `HIBERNATE_DELAY`. systemd
-    /// sets the clock alarm to wake the machine then, but in QEMU the alarm does not wake the
-    /// guest, so the test presses Shift after the delay.
+    /// Suspends with `deep`, and hibernates when the clock alarm that systemd sets wakes the
+    /// guest after `HIBERNATE_DELAY`. QEMU's clock wakes a guest from `deep` only.
     ThenHibernate,
 }
 
@@ -123,14 +122,14 @@ impl Scenario {
         match kind {
             Kind::Suspend(mode) => {
                 self.fall_asleep(&user, "suspend", mode)?;
-                self.wake(&user, mode)?;
+                self.wake(&user)?;
                 self.check_same_boot(&user, &awake)?;
                 self.check_slept(&user, mode)?;
                 self.check_session(&user, &awake, "woke")
             }
             Kind::Hybrid => {
                 self.fall_asleep(&user, "hybrid-sleep", Mode::Deep)?;
-                self.wake(&user, Mode::Deep)?;
+                self.wake(&user)?;
                 self.check_same_boot(&user, &awake)?;
                 self.check_session(&user, &awake, "woke")?;
                 self.save_memory_map(&user, "hibernated")?;
@@ -143,9 +142,21 @@ impl Scenario {
             Kind::ThenHibernate => {
                 self.save_memory_map(&user, "hibernated")?;
                 self.fall_asleep(&user, "suspend-then-hibernate", Mode::Deep)?;
-                self.wake_after_delay()?;
+                let asleep = Instant::now();
                 self.wait_for_hibernation()?;
-                println!("vm: the guest hibernated once it woke after the delay");
+                let slept = asleep.elapsed();
+                // The delay starts a moment before QEMU reports the guest asleep.
+                if slept + POLL + Duration::from_secs(5) < HIBERNATE_DELAY {
+                    return Err(StepError::Check(format!(
+                        "the guest hibernated {} s after it fell asleep, before the {} s delay",
+                        slept.as_secs(),
+                        HIBERNATE_DELAY.as_secs()
+                    )));
+                }
+                println!(
+                    "vm: the guest woke by itself and hibernated {} s after it fell asleep",
+                    slept.as_secs()
+                );
                 let user = self.boot_resumed(encrypted)?;
                 self.check_resumed(&user, &awake.marker)?;
                 self.check_session(&user, &awake, "resumed")
@@ -263,39 +274,6 @@ impl Scenario {
         Ok(())
     }
 
-    /// Presses Shift once the guest has slept longer than `HIBERNATE_DELAY`, until QEMU no
-    /// longer reports it suspended. The guest may hibernate and QEMU stop at any moment, which
-    /// ends the wait.
-    fn wake_after_delay(&mut self) -> Result<(), StepError> {
-        thread::sleep(HIBERNATE_DELAY + ASLEEP_TIME);
-        println!("vm: pressing Shift after the delay");
-        let deadline = Instant::now() + WAKE_TIMEOUT;
-        loop {
-            let pressed = self.qemu_status().and_then(|status| {
-                if status == "suspended" {
-                    self.vm().qmp()?.send_keys(&["shift"])?;
-                }
-                Ok(status == "suspended")
-            });
-            match pressed {
-                Ok(true) => {}
-                Ok(false) => break,
-                Err(_) if matches!(self.vm().check_running(), Err(VmError::Exited { .. })) => {
-                    break;
-                }
-                Err(error) => return Err(error),
-            }
-            if Instant::now() >= deadline {
-                return Err(StepError::Check(format!(
-                    "the guest still slept {} s after pressing Shift",
-                    WAKE_TIMEOUT.as_secs()
-                )));
-            }
-            thread::sleep(POLL);
-        }
-        Ok(())
-    }
-
     /// Waits until the guest powers off as it hibernates.
     fn wait_for_hibernation(&mut self) -> Result<(), StepError> {
         let deadline = Instant::now() + HIBERNATE_TIMEOUT;
@@ -308,7 +286,7 @@ impl Scenario {
             if Instant::now() >= deadline {
                 self.screenshot("not-hibernated.png")?;
                 return Err(StepError::Check(format!(
-                    "the guest did not hibernate within {} s of waking after the delay",
+                    "the guest did not hibernate within {} s of falling asleep",
                     HIBERNATE_TIMEOUT.as_secs()
                 )));
             }
@@ -318,11 +296,8 @@ impl Scenario {
         Ok(())
     }
 
-    /// Lets the guest sleep for `ASLEEP_TIME`, then wakes it until it answers again: with
-    /// `deep`, by pressing Shift, and with `s2idle`, by pressing the power button once, because a key
-    /// does not wake an `s2idle` guest. A power button press that wakes
-    /// the kernel reaches no program, so it does not power the guest off.
-    fn wake(&mut self, user: &Guest, mode: Mode) -> Result<(), StepError> {
+    /// Lets the guest sleep for `ASLEEP_TIME`, then presses Shift until it answers again.
+    fn wake(&mut self, user: &Guest) -> Result<(), StepError> {
         thread::sleep(ASLEEP_TIME);
         if user.run("true").is_ok() {
             return Err(StepError::Check(
@@ -330,24 +305,15 @@ impl Scenario {
             ));
         }
         let deadline = Instant::now() + WAKE_TIMEOUT;
-        if mode == Mode::S2idle {
-            println!("vm: pressing the power button to wake the guest");
-            self.vm()
-                .qmp()?
-                .execute("system_powerdown", serde_json::json!({}))?;
-        } else {
-            println!("vm: pressing Shift to wake the guest");
-        }
+        println!("vm: pressing Shift to wake the guest");
         loop {
-            if mode == Mode::Deep {
-                self.vm().qmp()?.send_keys(&["shift"])?;
-            }
+            self.vm().qmp()?.send_keys(&["shift"])?;
             if user.run("true").is_ok() {
                 break;
             }
             if Instant::now() >= deadline {
                 return Err(StepError::Check(format!(
-                    "the guest did not answer within {} s of the wake-up press; QEMU reports it {}",
+                    "the guest did not answer within {} s of pressing Shift; QEMU reports it {}",
                     WAKE_TIMEOUT.as_secs(),
                     self.qemu_status()?
                 )));

@@ -841,3 +841,40 @@ fn the_wake_sources_hook_changes_nothing_after_a_sleep() {
         .env("INAYOS_WAKE_SYSFS", &sysfs.sys));
     assert_eq!(sysfs.wakeup("platform/PNP0C0A:00"), "enabled");
 }
+
+#[test]
+fn the_wake_sources_hook_keeps_the_clock_only_while_suspend_then_hibernate_suspends() {
+    // The arguments and the environment that systemd-sleep(8) documents.
+    for (action, step, wanted) in [
+        ("suspend", "suspend", "disabled"),
+        ("suspend-then-hibernate", "suspend", "enabled"),
+        ("suspend-then-hibernate", "hibernate", "disabled"),
+    ] {
+        for before in ["enabled", "disabled"] {
+            let scratch = Scratch::new("wake-sources-clock");
+            let sysfs = FakeSysfs::new(&scratch.0);
+            let clock = "pci/14.3/PNP0B00:00";
+            let alarm = "pci/14.3/PNP0B00:00/rtc/rtc0/alarmtimer.0.auto";
+            sysfs.device(clock, Some(before), Some("rtc_cmos"), Some("platform"), &[]);
+            sysfs.device(
+                alarm,
+                Some(before),
+                Some("alarmtimer"),
+                Some("platform"),
+                &[],
+            );
+            run(Command::new("bash")
+                .arg(
+                    dotfiles().join(
+                        "assets/wake-sources/usr/lib/systemd/system-sleep/inayos-wake-sources",
+                    ),
+                )
+                .args(["pre", action])
+                .env("SYSTEMD_SLEEP_ACTION", step)
+                .env("INAYOS_WAKE_SYSFS", &sysfs.sys));
+            for device in [clock, alarm] {
+                assert_eq!(sysfs.wakeup(device), wanted, "{action} {step} {device}");
+            }
+        }
+    }
+}

@@ -369,6 +369,7 @@ impl Build {
             sockets: Sockets::in_dir(&self.runtime),
             media,
             displays: 1,
+            deep_sleep: true,
             serial: Some(serial.to_owned()),
         }
     }

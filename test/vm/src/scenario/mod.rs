@@ -187,12 +187,12 @@ pub enum Name {
     /// that each display gets its top bar and dock and that Plasma and KWin keep running.
     Displays,
     /// Starts from the installed disk of the last passed blank-disk run, logs in, suspends
-    /// with s2idle as the laptop does, wakes the guest with the power button, and checks that
-    /// the session and the user services kept running.
+    /// on a machine that offers only s2idle, as the laptop does, wakes the guest with a key
+    /// press, and checks that the session and the user services kept running.
     Suspend,
     /// Like suspend, from the kept encrypted disk.
     SuspendEncrypted,
-    /// Like suspend, with the deep mode, ACPI S3, and a key press to wake the guest.
+    /// Like suspend, on a machine that offers the deep mode, ACPI S3.
     SuspendDeep,
     /// Like suspend-deep, from the kept encrypted disk.
     SuspendDeepEncrypted,
@@ -203,8 +203,8 @@ pub enum Name {
     /// Like hybrid-sleep, from the kept encrypted disk.
     HybridSleepEncrypted,
     /// Starts from the installed disk of the last passed blank-disk run, runs
-    /// suspend-then-hibernate, wakes the guest with a key press after the delay, and checks
-    /// that it hibernates and that the next start resumes.
+    /// suspend-then-hibernate, and checks that the clock alarm wakes the guest after the
+    /// delay, that it hibernates and that the next start resumes.
     SuspendThenHibernate,
     /// Like suspend-then-hibernate, from the kept encrypted disk.
     SuspendThenHibernateEncrypted,
@@ -543,6 +543,7 @@ pub fn run(name: Name, watch: bool, repository: &Path) -> Result<(), ScenarioErr
         encryption: name.encryption(),
         wifi: name == Name::Wifi,
         displays: if name == Name::Displays { 2 } else { 1 },
+        deep_sleep: !matches!(name, Name::Suspend | Name::SuspendEncrypted),
         installed: installed.clone(),
         installed_copy: installed_copy.clone(),
         repository: repository.to_owned(),
@@ -652,6 +653,7 @@ struct Scenario {
     wifi: bool,
     /// The display outputs of the guest.
     displays: u8,
+    deep_sleep: bool,
     /// The kept installed disk the scenario started from.
     installed: Option<Layer>,
     /// Where a scenario that keeps its installed disk copies it before its first boot.
@@ -1169,6 +1171,7 @@ impl Scenario {
             sockets: Sockets::in_dir(&self.runtime),
             media,
             displays: self.displays,
+            deep_sleep: self.deep_sleep,
             serial: Some(
                 self.layer
                     .dir()

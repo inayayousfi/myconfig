@@ -27,7 +27,7 @@ When I give you a solution, look for the need behind it, because the need is the
 
 You must keep a journal. Work that is not in the journal is worth less than no work, so if you are not keeping it, stop working.
 
-Keep it in a place that survives the end of the session, a reboot and the cleaning of temporary folders. Every agent working on the task writes in the same journal and says who it is.
+Keep it in a place that survives the end of the session, a reboot and the cleaning of temporary folders, and where I can find it again. When the project already keeps its journals somewhere, put it with them. When it has none, or when the journal must stay on this machine only, put it in `journals/<project>/` in my home folder, on Windows as on Unix, in one file per task, named after the task. Every agent working on the task writes in the same journal and says who it is.
 
 The journal is append-only. At every turn, add to its end what happened in that turn, in the order it happened, and leave everything already in it as and where it was written.
 

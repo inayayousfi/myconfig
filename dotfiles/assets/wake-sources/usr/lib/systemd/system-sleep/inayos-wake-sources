@@ -9,8 +9,11 @@
 #   mouse, as udev's input_id classifies them. Gaming mouse receivers present a keyboard
 #   too, and their mouse excludes them. A hub may wake the system when such a keyboard
 #   sits below it, because the keyboard's wake passes through it.
+# - The real-time clock and its alarm timer may wake the system only while
+#   suspend-then-hibernate suspends, because systemd sets the alarm that wakes the system
+#   to hibernate.
 # - Every other device loses its wake: mice, touchpads, the charger and USB-C power
-#   events, the battery, the network card, PCIe ports, timers.
+#   events, the battery, the network card, PCIe ports.
 #
 # It runs at every sleep rather than once at boot, so devices plugged in later and drivers
 # that turn wake back on are covered. It names no hardware.
@@ -18,6 +21,11 @@ set -u
 
 # The sysfs root, which the tests replace with a fake tree.
 SYSFS=${INAYOS_WAKE_SYSFS:-/sys}
+
+# What the clock's wake setting should be. The second argument names the whole action, and
+# systemd sets SYSTEMD_SLEEP_ACTION to the step of suspend-then-hibernate that starts.
+CLOCK=disabled
+[ "${2:-}" = suspend-then-hibernate ] && [ "${SYSTEMD_SLEEP_ACTION:-}" = suspend ] && CLOCK=enabled
 
 say() { printf 'inayos-wake-sources: %s\n' "$*"; }
 
@@ -61,6 +69,7 @@ wanted() {
   local dir=$1
   case $(driver "$dir") in
     atkbd | acpi-button | button | gpio-keys) echo keep; return ;;
+    rtc_cmos | alarmtimer) echo "$CLOCK"; return ;;
   esac
   if [ "$(subsystem "$dir")" = pci ]; then
     # USB controllers (class 0x0c03) carry the wake of the USB devices below them.

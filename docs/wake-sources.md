@@ -2,7 +2,7 @@
 
 This document describes the `wake-sources` module of the CachyOS profile, `crates/modules/src/wake_sources.rs`, and its file in `dotfiles/assets/wake-sources`.
 
-The module keeps a sleeping laptop asleep until someone means to wake it. Before each sleep, it leaves only keyboards, the power button and the lid able to wake the system. Without it, a wireless mouse receiver, a USB audio dongle, the charger or the network card can wake a laptop whose lid is closed. Plasma then puts it back to sleep about ten seconds later, and the cycle repeats.
+The module keeps a sleeping laptop asleep until someone means to wake it. Before each sleep, it leaves only keyboards, the power button and the lid able to wake the system, and the clock when the system must wake to hibernate. Without it, a wireless mouse receiver, a USB audio dongle, the charger or the network card can wake a laptop whose lid is closed. Plasma then puts it back to sleep about ten seconds later, and the cycle repeats.
 
 ## The hook
 
@@ -15,7 +15,8 @@ It walks every `power/wakeup` file under `/sys/devices`. A device whose file is 
 - USB root hubs keep their setting. A root hub's own wake is for plugging and unplugging, which is off by default.
 - A USB device may wake the system when one of its input devices is a keyboard and none is a mouse, as udev's `input_id` classifies them (`ID_INPUT_KEYBOARD` and `ID_INPUT_MOUSE`, read with `udevadm info`). Gaming mouse receivers present a keyboard too, and their mouse excludes them. A keyboard that also presents a mouse, such as a QMK keyboard with mouse keys, cannot wake the system, and the power button wakes it instead.
 - A USB hub (device class `09`) may wake the system when such a keyboard sits below it, because the keyboard's wake passes through the hub.
-- Every other device loses its wake: touchpads, the battery, the charger and the USB-C power supplies, and the real-time clock with its alarm timer.
+- The real-time clock (driver `rtc_cmos`) and its alarm timer (driver `alarmtimer`) may wake the system only while suspend-then-hibernate suspends. systemd sets a clock alarm at the end of the delay, and the system hibernates once the alarm wakes it. In every other sleep they lose their wake.
+- Every other device loses its wake: touchpads, the battery, the charger and the USB-C power supplies.
 
 It names no hardware, so a new keyboard or mouse needs no change. It prints each change it makes, which systemd-sleep writes to the journal (`journalctl -u systemd-suspend`). The environment variable `INAYOS_WAKE_SYSFS` replaces `/sys` for the tests.
 

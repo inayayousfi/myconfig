@@ -427,14 +427,25 @@ impl<'a> Context<'a> {
         self.give_terminal(Command::from(cmd), &display)
     }
 
-    fn give_terminal(&self, mut command: Command, display: &str) -> ModuleResult {
+    /// Runs a command as `run_in_terminal` does, and returns its exit code instead of
+    /// failing.
+    pub fn status_in_terminal(&self, cmd: Cmd<'_>) -> ModuleResult<Option<i32>> {
+        let display = format!("`{cmd}`");
+        Ok(self.terminal_status(Command::from(cmd), &display)?.code())
+    }
+
+    fn terminal_status(&self, mut command: Command, display: &str) -> ModuleResult<ExitStatus> {
         if self.installer_mode() {
             command = offline(command);
         }
-        let status = self
+        Ok(self
             .io
             .with_terminal(&mut command)
-            .map_err(|error| format!("could not start {display}: {error}"))?;
+            .map_err(|error| format!("could not start {display}: {error}"))?)
+    }
+
+    fn give_terminal(&self, command: Command, display: &str) -> ModuleResult {
+        let status = self.terminal_status(command, display)?;
         if !status.success() {
             return Err(format!("{display} failed: {status}").into());
         }

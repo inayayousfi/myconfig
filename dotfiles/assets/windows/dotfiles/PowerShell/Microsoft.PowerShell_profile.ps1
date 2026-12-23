@@ -777,8 +777,7 @@ function repair-winget {
 # =========================
 
 function update {
-    winget upgrade -r --include-unknown --accept-package-agreements --accept-source-agreements
-    Move-SharedDesktopToCurrentUser -IncludeDefaultDesktop -MoveEverything
+    inayos update @args
 }
 
 function .. {

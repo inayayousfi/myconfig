@@ -67,7 +67,13 @@ enum Command {
     },
     /// Updates the system's packages, then the installed programs that they leave out, such
     /// as the coding agents. Naming modules updates only the programs of those modules.
-    Update { modules: Vec<String> },
+    Update {
+        modules: Vec<String>,
+        /// Runs in the administrator window that `update` opens on Windows, which stays
+        /// open after a failure.
+        #[arg(long, hide = true)]
+        elevated: bool,
+    },
     /// Shows the packages this machine's hardware needs, or installs the missing ones.
     #[command(subcommand)]
     Drivers(DriversAction),
@@ -158,7 +164,9 @@ pub fn main(profile: Profile<'_>) -> ExitCode {
             Ok(false)
         }
         Some(Command::Internal(step)) => run_internal(step).map(|()| false),
-        Some(Command::Update { modules }) => run_update(&profile, &modules).map(|()| false),
+        Some(Command::Update { modules, elevated }) => {
+            run_update(&profile, &modules, elevated).map(|()| false)
+        }
         Some(Command::Drivers(action)) => run_plain(&profile, action.command()),
         Some(command) => run_plain(&profile, command),
     };
@@ -334,7 +342,7 @@ fn select_removal<'a>(
 
 /// Updates the programs of the modules that `names` lists, or the whole machine without
 /// names. It opens no recorded state, because an update records nothing.
-fn run_update(profile: &Profile<'_>, names: &[String]) -> ModuleResult {
+fn run_update(profile: &Profile<'_>, names: &[String], elevated: bool) -> ModuleResult {
     let modules = select(profile, names)?;
     let system = names.is_empty();
     // Only the system's packages need sudo.
@@ -345,6 +353,19 @@ fn run_update(profile: &Profile<'_>, names: &[String]) -> ModuleResult {
     let home = home()?;
     let state = RefCell::new(StateStore::unrecorded());
     let ctx = Context::new(profile.package_system, &shell, &home, &plain::Plain, &state);
+    // Winget's installers would each ask for administrator rights, and so would moving the
+    // shortcuts, so on Windows one administrator process does everything.
+    if profile.package_system == PackageSystem::Winget && !elevated {
+        use inayos_modules::internal::{is_administrator, restart_elevated};
+        if !is_administrator(&ctx)? {
+            let mut arguments = vec!["update", "--elevated"];
+            arguments.extend(names.iter().map(String::as_str));
+            println!("Updating in an administrator window");
+            restart_elevated(&ctx, &arguments)?;
+            println!("Everything is up to date");
+            return Ok(());
+        }
+    }
     let failures = runner::update(&ctx, &modules, system);
     if failures.is_empty() {
         println!("Everything is up to date");
@@ -354,12 +375,17 @@ fn run_update(profile: &Profile<'_>, names: &[String]) -> ModuleResult {
         .iter()
         .map(|error| format!("  - {error}"))
         .collect();
-    Err(format!(
+    let report = format!(
         "{} update(s) failed:\n{}",
         failures.len(),
         failures.join("\n")
-    )
-    .into())
+    );
+    if elevated {
+        // The window closes with this process, so the person reads the failures first.
+        eprintln!("error: {report}\nPress Enter to close this window.");
+        std::io::stdin().read_line(&mut String::new())?;
+    }
+    Err(report.into())
 }
 
 /// Runs one command line action and returns whether a question went unanswered.

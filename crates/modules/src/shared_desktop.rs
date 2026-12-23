@@ -9,21 +9,16 @@ use std::{
 };
 
 use crate::{
-    Context, Footprint, Module, ModuleResult, Need, Unanswered,
+    Context, Footprint, Module, ModuleResult, Need, Unanswered, Update,
     context::temporary_path,
     state::{Change, Previous},
-    support::{powershell, powershell_quote},
+    support::{is_administrator, powershell, powershell_quote},
 };
 
 pub struct SharedDesktop;
 
 const ELEVATED_MOVE: &str = "move";
 const ELEVATED_MOVE_BACK: &str = "move-back";
-
-fn is_administrator(ctx: &Context) -> ModuleResult<bool> {
-    let command = "$identity = [Security.Principal.WindowsIdentity]::GetCurrent(); $principal = [Security.Principal.WindowsPrincipal]::new($identity); $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)";
-    Ok(powershell(ctx, command)?.trim() == "True")
-}
 
 /// Runs `inayos internal shared-desktop <step>` elevated with `paths`, and waits.
 fn run_elevated(ctx: &Context, step: &str, paths: &[&Path]) -> ModuleResult {
@@ -314,5 +309,21 @@ impl Module for SharedDesktop {
 
     fn remove(&self, _ctx: &Context) -> ModuleResult {
         Ok(())
+    }
+
+    /// Installers put their shortcuts back on the shared desktops when they update. The
+    /// newer shortcut replaces the one on your desktop.
+    fn updates(&self, _ctx: &Context) -> ModuleResult<Vec<Update>> {
+        Ok(vec![Update {
+            name: "desktop shortcuts",
+            run: |ctx| {
+                let desktop = user_desktop(ctx)?;
+                let replace: Vec<PathBuf> = shared_items(&desktop)?
+                    .into_iter()
+                    .map(|(from, _)| from)
+                    .collect();
+                move_items(&desktop, &replace, &mut |_| Ok(()))
+            },
+        }])
     }
 }

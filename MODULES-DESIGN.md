@@ -94,6 +94,7 @@ impl Context<'_> {
     pub fn has_terminal(&self) -> bool;
     pub fn with_terminal(&self, cmd: std::process::Command) -> ModuleResult;
     pub fn run_in_terminal(&self, cmd: xshell::Cmd) -> ModuleResult;
+    pub fn status_in_terminal(&self, cmd: xshell::Cmd) -> ModuleResult<Option<i32>>;
     pub fn note(&self, message: &str);
 
     // Recorded changes. Each one records the previous state before acting.
@@ -333,7 +334,7 @@ The runner is shared code in `crates/modules`. It is the only code that loops ov
 
 - `verify(ctx, modules)` runs only `verify` on each module.
 
-- `update(ctx, modules, system)` updates the system's packages when `system` is true, then runs the `updates` of each module. A failed update does not stop the others, and `update` returns every failure. It works on a machine whose programs InayOS did not install, and the desktop app also accepts it on systems built on Arch, where every other command is refused. An update records nothing, so the run opens no recorded state, and recording a change in it fails.
+- `update(ctx, modules, system)` updates the system's packages when `system` is true, then runs the `updates` of each module. A failed update does not stop the others, and `update` returns every failure. It works on a machine whose programs InayOS did not install, and the desktop app also accepts it on systems built on Arch, where every other command is refused. On Windows, `update` starts itself again as administrator in one window, so Windows asks once for all the updates. An update records nothing, so the run opens no recorded state, and recording a change in it fails.
 
 - `remove(ctx, profile, modules, force)` removes the given modules, as described below.
 

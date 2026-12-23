@@ -12,6 +12,10 @@ use crate::{
 
 pub(super) struct Winget;
 
+// The exit codes of `winget upgrade -r` when no package has an update.
+const NO_PACKAGE_FOUND: i32 = 0x8A15_0014_u32 as i32;
+const NO_APPLICABLE_UPDATE: i32 = 0x8A15_002B_u32 as i32;
+
 fn uninstall_with_winget(ctx: &Context, name: &str) -> ModuleResult {
     let silent = ctx.run(cmd!(
         ctx.shell,
@@ -134,10 +138,14 @@ impl PackageManager for Winget {
     }
 
     fn update(&self, ctx: &Context) -> ModuleResult {
-        ctx.run_in_terminal(cmd!(
+        let status = ctx.status_in_terminal(cmd!(
             ctx.shell,
             "winget upgrade -r --include-unknown --accept-package-agreements --accept-source-agreements"
-        ))
+        ))?;
+        match status {
+            Some(0 | NO_PACKAGE_FOUND | NO_APPLICABLE_UPDATE) => Ok(()),
+            _ => Err("winget did not update every package; its output above names them".into()),
+        }
     }
 
     fn installed(&self, ctx: &Context, spec: PackageSpec) -> ModuleResult<bool> {

@@ -133,6 +133,7 @@ pub use snapshots::Snapshots;
 /// Steps that `inayos internal` runs on behalf of a module, such as an elevated child.
 pub mod internal {
     pub use crate::shared_desktop::{elevated_move, elevated_move_back};
+    pub use crate::support::{is_administrator, restart_elevated};
 }
 pub use ssh::{Ssh, SshServer};
 pub use system_monitor::SystemMonitor;

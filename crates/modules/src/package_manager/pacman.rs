@@ -14,6 +14,16 @@ impl PackageManager for Pacman {
         ctx.run(cmd!(ctx.shell, "sudo pacman -Syu --noconfirm"))
     }
 
+    fn update(&self, ctx: &Context) -> ModuleResult {
+        let sh = ctx.shell;
+        // paru also updates the AUR packages.
+        if ctx.find_program("paru").is_ok() {
+            ctx.run_in_terminal(cmd!(sh, "paru -Syu --noconfirm"))
+        } else {
+            ctx.run_in_terminal(cmd!(sh, "sudo pacman -Syu --noconfirm"))
+        }
+    }
+
     fn installed(&self, ctx: &Context, spec: PackageSpec) -> ModuleResult<bool> {
         let name = spec.name;
         ctx.succeeds(cmd!(ctx.shell, "pacman -Q {name}"))

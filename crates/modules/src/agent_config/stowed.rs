@@ -17,9 +17,10 @@ pub struct AgentConfigStowed {
     pub ydotool: bool,
 }
 
-const INSTRUCTION_LINKS: [&str; 3] = [
+const INSTRUCTION_LINKS: [&str; 4] = [
     ".config/opencode/AGENTS.md",
     ".fx/AGENTS.md",
+    ".gemini/AGENTS.md",
     ".pi/agent/AGENTS.md",
 ];
 
@@ -64,6 +65,52 @@ pub(crate) fn configure_fx_playwright(ctx: &Context) -> ModuleResult {
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&config, fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+
+/// Antigravity's MCP configuration: the current one with the shared servers it lacks. A
+/// server that is already there stays as it is, because `agy mcp disable` edits it.
+fn antigravity_mcp(home: &Path, current: &[u8]) -> ModuleResult<serde_json::Value> {
+    // Antigravity creates the file empty.
+    let mut config: serde_json::Value = if current.trim_ascii().is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_slice(current)?
+    };
+    let servers = config
+        .as_object_mut()
+        .ok_or("Antigravity's MCP configuration is not a JSON object")?
+        .entry("mcpServers")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or("mcpServers in Antigravity's MCP configuration is not a JSON object")?;
+    for (name, server) in super::shared_mcp_servers(home)? {
+        servers.entry(name).or_insert(server);
+    }
+    Ok(config)
+}
+
+const ANTIGRAVITY_MCP: &str = ".gemini/config/mcp_config.json";
+
+fn read_antigravity_mcp(home: &Path) -> ModuleResult<Vec<u8>> {
+    match fs::read(home.join(ANTIGRAVITY_MCP)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        contents => Ok(contents?),
+    }
+}
+
+pub(crate) fn configure_antigravity(ctx: &Context) -> ModuleResult {
+    let config = antigravity_mcp(ctx.home, &read_antigravity_mcp(ctx.home)?)?;
+    let contents = format!("{}\n", serde_json::to_string_pretty(&config)?);
+    ctx.write_file(&ctx.home.join(ANTIGRAVITY_MCP), contents.as_bytes(), false)
+}
+
+fn verify_antigravity(ctx: &Context) -> ModuleResult {
+    let current = read_antigravity_mcp(ctx.home)?;
+    let wanted = antigravity_mcp(ctx.home, &current)?;
+    if serde_json::from_slice::<serde_json::Value>(&current).ok() != Some(wanted) {
+        return Err("Antigravity lacks a shared MCP server".into());
     }
     Ok(())
 }
@@ -125,6 +172,7 @@ impl Module for AgentConfigStowed {
         link_agent_config(ctx)?;
         require_programs(ctx, &["jq"])?;
         configure_fx_playwright(ctx)?;
+        configure_antigravity(ctx)?;
         let helper = ctx.home.join(".local/bin/claude-config-helper");
         require_executable(&helper)?;
         super::record_mcp_servers(ctx)?;
@@ -172,6 +220,7 @@ impl Module for AgentConfigStowed {
                 return Err(format!("Claude is missing the skill {:?}", entry.file_name()).into());
             }
         }
+        verify_antigravity(ctx)?;
         require_executable(&ctx.home.join(".local/bin/claude-config-helper"))?;
         if self.ydotool {
             verify_input_access(ctx, "ydotool")?;

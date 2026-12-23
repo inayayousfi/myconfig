@@ -65,6 +65,9 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// Updates the system's packages, then the installed programs that they leave out, such
+    /// as the coding agents. Naming modules updates only the programs of those modules.
+    Update { modules: Vec<String> },
     /// Shows the packages this machine's hardware needs, or installs the missing ones.
     #[command(subcommand)]
     Drivers(DriversAction),
@@ -130,10 +133,18 @@ pub struct Profile<'a> {
     pub title: &'a str,
     pub package_system: PackageSystem,
     pub modules: &'a [&'a dyn Module],
+    /// Why the profile must not be installed on this machine, on which `update` still works.
+    pub update_only: Option<String>,
 }
 
 pub fn main(profile: Profile<'_>) -> ExitCode {
     let arguments = Arguments::parse();
+    if let Some(refusal) = &profile.update_only
+        && !matches!(arguments.command, Some(Command::Update { .. }))
+    {
+        eprintln!("error: {refusal}");
+        return ExitCode::FAILURE;
+    }
     let result = match arguments.command {
         None => screen::run(&profile),
         Some(Command::List { needs }) => {
@@ -147,6 +158,7 @@ pub fn main(profile: Profile<'_>) -> ExitCode {
             Ok(false)
         }
         Some(Command::Internal(step)) => run_internal(step).map(|()| false),
+        Some(Command::Update { modules }) => run_update(&profile, &modules).map(|()| false),
         Some(Command::Drivers(action)) => run_plain(&profile, action.command()),
         Some(command) => run_plain(&profile, command),
     };
@@ -320,6 +332,36 @@ fn select_removal<'a>(
     Ok((select(profile, &modules)?, leftovers))
 }
 
+/// Updates the programs of the modules that `names` lists, or the whole machine without
+/// names. It opens no recorded state, because an update records nothing.
+fn run_update(profile: &Profile<'_>, names: &[String]) -> ModuleResult {
+    let modules = select(profile, names)?;
+    let system = names.is_empty();
+    // Only the system's packages need sudo.
+    let _session = system
+        .then(|| sudo::Session::start_interactive(profile.package_system))
+        .transpose()?;
+    let shell = Shell::new()?;
+    let home = home()?;
+    let state = RefCell::new(StateStore::unrecorded());
+    let ctx = Context::new(profile.package_system, &shell, &home, &plain::Plain, &state);
+    let failures = runner::update(&ctx, &modules, system);
+    if failures.is_empty() {
+        println!("Everything is up to date");
+        return Ok(());
+    }
+    let failures: Vec<String> = failures
+        .iter()
+        .map(|error| format!("  - {error}"))
+        .collect();
+    Err(format!(
+        "{} update(s) failed:\n{}",
+        failures.len(),
+        failures.join("\n")
+    )
+    .into())
+}
+
 /// Runs one command line action and returns whether a question went unanswered.
 fn run_plain(profile: &Profile<'_>, command: Command) -> ModuleResult<bool> {
     // Unknown module names are reported before sudo asks for a password.
@@ -328,7 +370,10 @@ fn run_plain(profile: &Profile<'_>, command: Command) -> ModuleResult<bool> {
             (select(profile, modules)?, false)
         }
         Command::Remove { modules, .. } => select_removal(profile, modules)?,
-        Command::List { .. } | Command::Internal(_) | Command::Drivers(_) => return Ok(false),
+        Command::List { .. }
+        | Command::Internal(_)
+        | Command::Drivers(_)
+        | Command::Update { .. } => return Ok(false),
     };
     let (mode, io): (RunMode, Box<dyn Interaction>) = match &command {
         Command::Install {
@@ -400,7 +445,10 @@ fn run_plain(profile: &Profile<'_>, command: Command) -> ModuleResult<bool> {
                 };
                 Ok(report.unanswered)
             }
-            Command::List { .. } | Command::Internal(_) | Command::Drivers(_) => Ok(false),
+            Command::List { .. }
+            | Command::Internal(_)
+            | Command::Drivers(_)
+            | Command::Update { .. } => Ok(false),
         },
     )
 }

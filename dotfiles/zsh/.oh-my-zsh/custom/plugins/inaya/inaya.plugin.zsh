@@ -187,105 +187,10 @@ y() {
 # ============================================================================
 
 if $IS_MACOS; then
-    # macOS: Update packages via Homebrew
-    update() {
-        echo "Updating packages via Homebrew..."
-        brew update && brew upgrade && brew cleanup
-        echo ""
-        echo "Packages updated successfully."
-        echo ""
-
-        if has bun; then
-            echo "Updating global Bun packages..."
-            if bun update -g; then
-                echo "Global Bun packages updated."
-            else
-                echo "Warning: Global Bun package update failed."
-            fi
-            echo ""
-
-            local playwright_cli="$BUN_INSTALL/install/global/node_modules/.bin/playwright"
-            if [[ -x "$playwright_cli" ]]; then
-                echo "Updating Chromium Headless Shell for Playwright MCP..."
-                "$playwright_cli" install --only-shell chromium \
-                    || echo "Warning: Chromium Headless Shell update failed."
-                echo ""
-            fi
-        fi
-
-        if has claude; then
-            echo "Updating Claude Code..."
-            claude update
-            echo "Claude Code updated."
-        fi
-    }
-
     # macOS-specific: bootout GUI session
     bootout-gui() { launchctl bootout gui/$UID; }
-
 elif $IS_LINUX; then
-    # Linux: Update system packages using the available package manager
-    update() {
-        echo "Updating system and packages..."
-        echo ""
-
-        if command -v paru &>/dev/null; then
-            echo "Updating system and AUR packages (paru)..."
-            paru -Syu --noconfirm
-            echo "System and AUR packages updated."
-            echo ""
-        elif command -v apt &>/dev/null; then
-            echo "Updating system packages (apt)..."
-            sudo apt update && sudo apt upgrade -y && sudo apt autoremove -y && sudo apt autoclean
-            echo "System packages updated."
-            echo ""
-        else
-            echo "No supported system package manager found."
-            echo ""
-        fi
-
-        if command -v flatpak &>/dev/null; then
-            echo "Updating Flatpak apps..."
-            flatpak update -y
-            flatpak uninstall --unused -y || true
-            echo "Flatpak apps updated."
-            echo ""
-        fi
-
-        if command -v bun &>/dev/null; then
-            if command -v paru &>/dev/null; then
-            else
-                echo "Upgrading Bun runtime..."
-                bun upgrade
-                echo ""
-            fi
-
-            echo "Updating global Bun packages..."
-            bun update -g || true
-            echo "Global Bun packages updated."
-            echo ""
-
-            local playwright_cli="$BUN_INSTALL/install/global/node_modules/.bin/playwright"
-            if [[ -x "$playwright_cli" ]]; then
-                echo "Updating Chromium Headless Shell for Playwright MCP..."
-                "$playwright_cli" install --only-shell chromium \
-                    || echo "Warning: Chromium Headless Shell update failed."
-                echo ""
-            fi
-        else
-            echo "bun not found, skipping Bun updates."
-            echo ""
-        fi
-
-        if command -v claude &>/dev/null; then
-            echo "Updating Claude Code..."
-            claude update
-            echo "Claude Code updated."
-            echo ""
-        fi
-
-        echo "Update process completed."
-    }
+    alias update='inayos update'
 fi
 
 # ============================================================================

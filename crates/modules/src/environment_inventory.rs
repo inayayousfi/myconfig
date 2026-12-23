@@ -11,7 +11,8 @@ const INVENTORY_RUNTIMES: &str = ".\n\n## Development environment\n\n\
 - **Repository tools**: Git, GitHub CLI, and GNU Stow.\n\
 - **Terminal tools**: ";
 const INVENTORY_AGENTS: &str = ".\n\
-- **Coding agents**: Claude Code, installed by Anthropic's installer in `~/.local/bin/claude` and updated by itself. Pi, installed globally by Bun in `~/.bun/bin/pi`.\n\
+- **Coding agents**: Claude Code, installed by Anthropic's installer in `~/.local/bin/claude` and updated by itself. Pi, installed globally by Bun in `~/.bun/bin/pi`. Antigravity's `agy`, installed by Google's installer in `~/.local/bin/agy` and updated by itself.\n\
+- **Updates**: `inayos update` (`update` in Zsh) updates the system's packages, the global Bun packages, the coding agents and Playwright's Chromium.\n\
 - **Agent browser tools**: Playwright MCP.\n\
 - **Claude configuration**: `claude-config-helper` trusts projects, marks Claude's first-run setup as finished, lists or clears saved approvals, applies the MCP servers listed in `~/.config/claude-config-helper/mcp-servers.json`, and checks files for tokens, email addresses and home paths.\n";
 const INVENTORY_END: &str =

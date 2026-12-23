@@ -251,7 +251,7 @@ fn drain(
                     (_, false) => Status::Broken,
                     (Step::Verify, true) => Status::Installed,
                     (Step::Remove, true) => Status::Missing,
-                    (Step::Install, true) => app.status[index],
+                    (Step::Install | Step::Update, true) => app.status[index],
                 };
             }
             Message::Event(Event::Skipped { module, reason }) => {

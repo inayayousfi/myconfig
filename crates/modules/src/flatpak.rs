@@ -1,6 +1,9 @@
 //! Flatpak with the Flathub remote.
+use xshell::cmd;
+
 use crate::{
-    Context, Footprint, Module, ModuleResult, Need, Package, Setting, support::verify_packages,
+    Context, Footprint, Module, ModuleResult, Need, Package, Setting, Update,
+    support::verify_packages,
 };
 
 pub struct Flatpak;
@@ -47,5 +50,18 @@ impl Module for Flatpak {
 
     fn remove(&self, _ctx: &Context) -> ModuleResult {
         Ok(())
+    }
+
+    fn updates(&self, ctx: &Context) -> ModuleResult<Vec<Update>> {
+        if ctx.find_program("flatpak").is_err() {
+            return Ok(Vec::new());
+        }
+        Ok(vec![Update {
+            name: "Flatpak apps",
+            run: |ctx| {
+                ctx.run_in_terminal(cmd!(ctx.shell, "flatpak update -y"))?;
+                ctx.run_in_terminal(cmd!(ctx.shell, "flatpak uninstall --unused -y"))
+            },
+        }])
     }
 }

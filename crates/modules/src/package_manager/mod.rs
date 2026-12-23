@@ -18,6 +18,9 @@ pub(crate) trait PackageManager {
     /// Refreshes the package database so installs get current versions.
     fn refresh(&self, ctx: &Context) -> ModuleResult;
 
+    /// Updates every installed package.
+    fn update(&self, ctx: &Context) -> ModuleResult;
+
     fn installed(&self, ctx: &Context, spec: PackageSpec) -> ModuleResult<bool>;
 
     /// Whether `install` must run for this package even when it is installed, so that

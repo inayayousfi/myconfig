@@ -51,6 +51,7 @@ inayos install              # installs every module, then verifies each
 inayos install zsh ghostty  # installs only the named modules
 inayos verify               # checks every module without changing anything
 inayos remove zsh           # undoes what the zsh module changed
+inayos update               # updates the system, then the coding agents and other programs outside its package manager
 inayos list                 # prints the module names
 ```
 

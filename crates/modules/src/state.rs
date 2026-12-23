@@ -701,9 +701,10 @@ pub struct Pending {
 
 /// The open `state.json`, locked against other runs until dropped.
 pub struct StateStore {
-    path: PathBuf,
+    /// `None` for a run that records nothing.
+    path: Option<PathBuf>,
     file: StateFile,
-    _lock: fs::File,
+    _lock: Option<fs::File>,
 }
 
 impl StateStore {
@@ -719,6 +720,20 @@ impl StateStore {
     pub fn open_moving(directory: &Path, earlier: &Path) -> ModuleResult<Self> {
         move_earlier_state(earlier, directory)?;
         Self::open_with(directory, Some(earlier))
+    }
+
+    /// A state for a run that records nothing: it leaves the state folder alone, and
+    /// recording a change in it fails.
+    pub fn unrecorded() -> Self {
+        Self {
+            path: None,
+            file: StateFile {
+                format: FORMAT,
+                written_by: WRITTEN_BY.to_owned(),
+                snapshots: Vec::new(),
+            },
+            _lock: None,
+        }
     }
 
     pub fn open(directory: &Path) -> ModuleResult<Self> {
@@ -742,9 +757,9 @@ impl StateStore {
             Err(error) => return Err(error.into()),
         };
         Ok(Self {
-            path,
+            path: Some(path),
             file,
-            _lock: lock,
+            _lock: Some(lock),
         })
     }
 
@@ -802,11 +817,10 @@ impl StateStore {
     }
 
     fn save(&mut self) -> ModuleResult {
+        let path = self.path.as_ref().ok_or("this run records no change")?;
         self.file.written_by = WRITTEN_BY.to_owned();
         let contents = serde_json::to_vec_pretty(&self.file)?;
-        let temporary = self
-            .path
-            .with_extension(format!("json.{}", std::process::id()));
+        let temporary = path.with_extension(format!("json.{}", std::process::id()));
         let result = (|| -> ModuleResult {
             let mut file = fs::OpenOptions::new()
                 .create(true)
@@ -815,7 +829,7 @@ impl StateStore {
                 .open(&temporary)?;
             file.write_all(&contents)?;
             file.sync_all()?;
-            fs::rename(&temporary, &self.path)?;
+            fs::rename(&temporary, path)?;
             Ok(())
         })();
         if result.is_err() {

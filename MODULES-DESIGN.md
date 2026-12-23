@@ -38,6 +38,16 @@ pub trait Module {
     /// Steps that recorded changes cannot express, such as letting a package manager
     /// take out what it installed. The runner then undoes the recorded changes.
     fn remove(&self, ctx: &Context) -> ModuleResult;
+
+    /// How to update what the module installs outside the system's package manager, for
+    /// what is on the machine now. Empty by default.
+    fn updates(&self, ctx: &Context) -> ModuleResult<Vec<Update>>;
+}
+
+/// One update whose failure stops no other.
+pub struct Update {
+    pub name: &'static str,
+    pub run: fn(&Context) -> ModuleResult,
 }
 
 pub struct Footprint {
@@ -83,6 +93,7 @@ impl Context<'_> {
     pub fn confirm_optional(&self, question: &str) -> bool;
     pub fn has_terminal(&self) -> bool;
     pub fn with_terminal(&self, cmd: std::process::Command) -> ModuleResult;
+    pub fn run_in_terminal(&self, cmd: xshell::Cmd) -> ModuleResult;
     pub fn note(&self, message: &str);
 
     // Recorded changes. Each one records the previous state before acting.
@@ -322,6 +333,8 @@ The runner is shared code in `crates/modules`. It is the only code that loops ov
 
 - `verify(ctx, modules)` runs only `verify` on each module.
 
+- `update(ctx, modules, system)` updates the system's packages when `system` is true, then runs the `updates` of each module. A failed update does not stop the others, and `update` returns every failure. It works on a machine whose programs InayOS did not install, and the desktop app also accepts it on systems built on Arch, where every other command is refused. An update records nothing, so the run opens no recorded state, and recording a change in it fails.
+
 - `remove(ctx, profile, modules, force)` removes the given modules, as described below.
 
 - `remove_with_leftovers(ctx, profile, modules, force)` removes the given modules, then undoes the `myconfig-leftovers` group in the same way. The group has no module, so it has no steps of its own.
@@ -339,6 +352,8 @@ Clap parses the arguments. Every app has the same commands:
                            undoes what myconfig installed under its own names
 <app> remove --force <module...>
                            also removes packages and settings that are still needed elsewhere
+<app> update [module...]   updates the system's packages and what the modules installed
+                           outside them, or only the programs of the named modules
 <app> list                 prints the module names in profile order
 ```
 

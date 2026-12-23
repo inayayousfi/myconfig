@@ -39,6 +39,7 @@ pub enum Step {
     Install,
     Verify,
     Remove,
+    Update,
 }
 
 #[derive(Debug)]
@@ -415,11 +416,21 @@ impl<'a> Context<'a> {
     }
 
     /// Runs a program that talks to the terminal directly.
-    pub fn with_terminal(&self, mut command: Command) -> ModuleResult {
+    pub fn with_terminal(&self, command: Command) -> ModuleResult {
+        let display = format!("{command:?}");
+        self.give_terminal(command, &display)
+    }
+
+    /// Runs a command that shows its own progress in the terminal, such as a system update.
+    pub fn run_in_terminal(&self, cmd: Cmd<'_>) -> ModuleResult {
+        let display = format!("`{cmd}`");
+        self.give_terminal(Command::from(cmd), &display)
+    }
+
+    fn give_terminal(&self, mut command: Command, display: &str) -> ModuleResult {
         if self.installer_mode() {
             command = offline(command);
         }
-        let display = format!("{command:?}");
         let status = self
             .io
             .with_terminal(&mut command)

@@ -203,4 +203,17 @@ pub trait Module: Sync {
     /// Steps that recorded changes cannot express, such as letting a package manager
     /// take out what it installed. The runner then undoes the recorded changes.
     fn remove(&self, ctx: &Context) -> ModuleResult;
+
+    /// How to update what the module installs outside the system's package manager. It
+    /// lists only what is on the machine now, whoever installed it.
+    fn updates(&self, _ctx: &Context) -> ModuleResult<Vec<Update>> {
+        Ok(Vec::new())
+    }
+}
+
+/// One program or group of programs that updates apart from the others, so its failure
+/// stops no other update. It records nothing: `remove` still undoes the install.
+pub struct Update {
+    pub name: &'static str,
+    pub run: fn(&Context) -> ModuleResult,
 }

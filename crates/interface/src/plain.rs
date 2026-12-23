@@ -16,6 +16,7 @@ fn verb(step: Step) -> &'static str {
         Step::Install => "Installing",
         Step::Verify => "Verifying",
         Step::Remove => "Removing",
+        Step::Update => "Updating",
     }
 }
 

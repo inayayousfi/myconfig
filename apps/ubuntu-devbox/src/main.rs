@@ -50,6 +50,7 @@ fn main() -> ExitCode {
         title: "Ubuntu Devbox",
         package_system: PACKAGE_SYSTEM,
         modules: MODULES,
+        update_only: None,
     })
 }
 

@@ -34,6 +34,7 @@ fn main() -> ExitCode {
         title: "Windows Workstation",
         package_system: PACKAGE_SYSTEM,
         modules: MODULES,
+        update_only: None,
     })
 }
 

@@ -399,6 +399,30 @@ pub fn installed(ctx: &Context, module: &dyn Module) -> bool {
         .any(|entry| !matches!(entry.change, Change::Declined))
 }
 
+/// Updates the system's packages when `system` is set, then what each module installed
+/// outside them. Goes on after a failure, and returns every one.
+pub fn update(ctx: &Context, modules: &[&dyn Module], system: bool) -> Vec<crate::Error> {
+    let mut failures = Vec::new();
+    if system {
+        let updated = step(ctx, "system packages", Step::Update, || {
+            ctx.packages().update(ctx)
+        });
+        failures.extend(updated.err());
+    }
+    for module in modules {
+        match module.updates(ctx) {
+            Ok(updates) => {
+                for update in updates {
+                    let updated = step(ctx, update.name, Step::Update, || (update.run)(ctx));
+                    failures.extend(updated.err());
+                }
+            }
+            Err(error) => failures.push(format!("{}: {error}", module.name()).into()),
+        }
+    }
+    failures
+}
+
 /// Removes each module in turn. Stops at the first failure and moves on to no other module.
 pub fn remove(
     ctx: &Context,

@@ -133,6 +133,13 @@ impl PackageManager for Winget {
         find_new_programs(ctx)
     }
 
+    fn update(&self, ctx: &Context) -> ModuleResult {
+        ctx.run_in_terminal(cmd!(
+            ctx.shell,
+            "winget upgrade -r --include-unknown --accept-package-agreements --accept-source-agreements"
+        ))
+    }
+
     fn installed(&self, ctx: &Context, spec: PackageSpec) -> ModuleResult<bool> {
         let name = spec.name;
         ctx.succeeds(cmd!(

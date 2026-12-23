@@ -26,6 +26,16 @@ impl PackageManager for Apt {
         ctx.run(cmd!(ctx.shell, "sudo apt-get update"))
     }
 
+    fn update(&self, ctx: &Context) -> ModuleResult {
+        let sh = ctx.shell;
+        ctx.run_in_terminal(cmd!(sh, "sudo apt-get update"))?;
+        // Like `apt upgrade`, and unlike plain `apt-get upgrade`, this installs the new
+        // dependencies that an update needs, such as those of a kernel.
+        ctx.run_in_terminal(cmd!(sh, "sudo apt-get upgrade --with-new-pkgs -y"))?;
+        ctx.run_in_terminal(cmd!(sh, "sudo apt-get autoremove -y"))?;
+        ctx.run_in_terminal(cmd!(sh, "sudo apt-get autoclean"))
+    }
+
     fn installed(&self, ctx: &Context, spec: PackageSpec) -> ModuleResult<bool> {
         let name = spec.name;
         let format = "-f=${Status}";

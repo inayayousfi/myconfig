@@ -58,7 +58,7 @@ When adding a managed configuration:
 
 ## Agent configuration
 
-The `ai` package owns the shared agent source, Claude configuration, and OpenCode configuration. On Linux, the `agent-config` module stows it through `~/.agents/`, `~/.claude/`, and `~/.config/opencode/`. That module also creates the link at `~/.config/opencode/AGENTS.md`, which points to `~/.agents/AGENTS.md`.
+The `ai` package owns the shared agent source, Claude configuration, and OpenCode configuration. On Linux, the `agent-config` module stows it through `~/.agents/`, `~/.claude/`, and `~/.config/opencode/`. That module also creates the links that give the other agents the same instructions, such as `~/.config/opencode/AGENTS.md` and `~/.gemini/AGENTS.md` for Antigravity, which point to `~/.agents/AGENTS.md`.
 
 The `ai` package also ships `claude-config-helper`, a Python command shared by Linux and Windows. `docs/agent-config.md` describes it.
 
@@ -87,6 +87,8 @@ The design has these rules:
 - `crates/modules` holds one `Module` trait with `name`, `footprint`, `needs`, `install`, `verify`, and `remove`. Every module implements all six. There are no per-module traits.
 
 - A module is a struct. Anything that differs between platforms or profiles is a field on that struct, set in the app's profile list. Modules do not test the platform or profile at run time, and `Context` has no profile field.
+
+- A module that installs a program outside the system's package manager returns its update from `updates`, so `inayos update` keeps it current. It lists only programs that are on the machine.
 
 - A function that only one module needs is an ordinary method on that struct. Add a function to the trait only when the runner or the interface must call it on every module.
 

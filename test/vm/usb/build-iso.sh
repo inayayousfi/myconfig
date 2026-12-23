@@ -92,7 +92,7 @@ ln -s "../share/claude/versions/$claude_version" "$live_home/.local/bin/claude"
 
 echo "==> Adding pi with npm"
 pacman -S --noconfirm --needed nodejs npm
-npm install --global --prefix "$profile/airootfs/usr/local" @mariozechner/pi-coding-agent
+npm install --global --prefix "$profile/airootfs/usr/local" @earendil-works/pi-coding-agent
 if [[ ! -x $profile/airootfs/usr/local/bin/pi ]]; then
     echo "error: the pi package installed no bin/pi" >&2
     exit 1

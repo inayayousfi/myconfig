@@ -4,7 +4,7 @@ use std::path::Path;
 use xshell::cmd;
 
 use crate::{
-    Context, Footprint, Module, ModuleResult, Need, Package, Setting,
+    Context, Footprint, Module, ModuleResult, Need, Package, Setting, Update,
     support::{require_executable, verify_packages},
 };
 
@@ -111,5 +111,20 @@ impl Module for Runtimes {
 
     fn remove(&self, _ctx: &Context) -> ModuleResult {
         Ok(())
+    }
+
+    fn updates(&self, ctx: &Context) -> ModuleResult<Vec<Update>> {
+        // A packaged Bun updates with the system's packages.
+        if !self.bun_installer || !ctx.home.join(".bun/bin/bun").is_file() {
+            return Ok(Vec::new());
+        }
+        Ok(vec![Update {
+            name: "Bun",
+            run: |ctx| {
+                let bun = ctx.home.join(".bun");
+                let program = bun.join("bin/bun");
+                ctx.run_in_terminal(cmd!(ctx.shell, "{program} upgrade").env("BUN_INSTALL", bun))
+            },
+        }])
     }
 }

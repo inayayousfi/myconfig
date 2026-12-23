@@ -85,25 +85,38 @@ fn running_in_wsl() -> bool {
         || kernel.contains("wsl")
 }
 
-fn main() -> ExitCode {
-    let id = std::fs::read_to_string("/etc/os-release")
-        .unwrap_or_default()
+/// The value of `name` in the text of `/etc/os-release`.
+fn os_release_field<'a>(release: &'a str, name: &str) -> Option<&'a str> {
+    release
         .lines()
-        .find_map(|line| {
-            line.strip_prefix("ID=")
-                .map(|id| id.trim_matches('"').to_owned())
-        });
-    if id.as_deref() != Some("arch") || running_in_wsl() {
-        eprintln!(
-            "error: the InayOS desktop installer requires Arch Linux outside WSL; detected {}",
-            id.as_deref().unwrap_or("unknown")
-        );
+        .filter_map(|line| line.split_once('='))
+        .find(|(field, _)| *field == name)
+        .map(|(_, value)| value.trim_matches('"'))
+}
+
+/// Whether the system is built on Arch, such as CachyOS, so pacman updates it.
+fn derives_from_arch(release: &str) -> bool {
+    os_release_field(release, "ID_LIKE")
+        .is_some_and(|like| like.split_whitespace().any(|id| id == "arch"))
+}
+
+fn main() -> ExitCode {
+    let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let id = os_release_field(&release, "ID").unwrap_or("unknown");
+    let refusal = (id != "arch" || running_in_wsl()).then(|| {
+        format!("the InayOS desktop installer requires Arch Linux outside WSL; detected {id}")
+    });
+    if let Some(refusal) = &refusal
+        && (running_in_wsl() || !derives_from_arch(&release))
+    {
+        eprintln!("error: {refusal}");
         return ExitCode::FAILURE;
     }
     inayos_interface::main(Profile {
         title: "InayOS desktop",
         package_system: PACKAGE_SYSTEM,
         modules: MODULES,
+        update_only: refusal,
     })
 }
 
@@ -111,7 +124,15 @@ fn main() -> ExitCode {
 mod tests {
     use inayos_modules::{EnvironmentInventory, Need, runner::need_problems, unnamed_packages};
 
-    use super::{MODULES, PACKAGE_SYSTEM};
+    use super::{MODULES, PACKAGE_SYSTEM, derives_from_arch};
+
+    #[test]
+    fn only_systems_built_on_arch_count_as_its_derivatives() {
+        assert!(derives_from_arch("ID=cachyos\nID_LIKE=arch\n"));
+        assert!(derives_from_arch("ID_LIKE=\"other arch\"\n"));
+        assert!(!derives_from_arch("ID=ubuntu\nID_LIKE=debian\n"));
+        assert!(!derives_from_arch("ID=fedora\n"));
+    }
 
     #[test]
     fn every_need_comes_earlier_and_every_hard_need_is_in_the_profile() {

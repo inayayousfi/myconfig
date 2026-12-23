@@ -57,6 +57,7 @@ fn main() -> ExitCode {
         title: "Arch WSL",
         package_system: PACKAGE_SYSTEM,
         modules: MODULES,
+        update_only: None,
     })
 }
 

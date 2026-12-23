@@ -920,6 +920,14 @@ fn agent_links_share_one_instruction_file_and_leave_other_skill_links() {
         home.join(".claude/skills/stale"),
     )
     .unwrap();
+    // Antigravity's file already holds a server of the person's own.
+    fs::create_dir_all(home.join(".gemini/config")).unwrap();
+    let antigravity = home.join(".gemini/config/mcp_config.json");
+    fs::write(
+        &antigravity,
+        r#"{"mcpServers":{"existing-server":{"serverUrl":"https://example.test/mcp"}}}"#,
+    )
+    .unwrap();
     fs::create_dir_all(home.join(".fx")).unwrap();
     fs::write(
         home.join(".fx/mcp.json"),
@@ -933,10 +941,12 @@ fn agent_links_share_one_instruction_file_and_leave_other_skill_links() {
             .unwrap();
         crate::agent_config::link_agent_config(ctx).unwrap();
         crate::agent_config::configure_fx_playwright(ctx).unwrap();
+        crate::agent_config::configure_antigravity(ctx).unwrap();
     });
     for link in [
         ".config/opencode/AGENTS.md",
         ".fx/AGENTS.md",
+        ".gemini/AGENTS.md",
         ".pi/agent/AGENTS.md",
     ] {
         assert_eq!(
@@ -952,6 +962,15 @@ fn agent_links_share_one_instruction_file_and_leave_other_skill_links() {
     );
     // Install never undoes an earlier run, so a link to a skill that is gone stays.
     assert!(fs::symlink_metadata(home.join(".claude/skills/stale")).is_ok());
+    let json: serde_json::Value = serde_json::from_slice(&fs::read(&antigravity).unwrap()).unwrap();
+    assert_eq!(
+        json["mcpServers"]["existing-server"]["serverUrl"],
+        "https://example.test/mcp"
+    );
+    assert_eq!(
+        json["mcpServers"]["playwright"]["command"],
+        serde_json::json!(home.join(".bun/bin/playwright-mcp"))
+    );
     let json: serde_json::Value =
         serde_json::from_slice(&fs::read(home.join(".fx/mcp.json")).unwrap()).unwrap();
     assert_eq!(
@@ -2694,8 +2713,21 @@ mkdir -p "$HOME/.local/bin" && : > "$HOME/.local/bin/claude" && chmod +x "$HOME/
     sandbox.fake(
         "curl",
         r#"printf 'curl %s\n' "$*" >> "$INAYOS_TEST_LOG"
-cat "$INAYOS_TEST_ROOT/claude-installer""#,
+case "$*" in
+    *antigravity*) cat "$INAYOS_TEST_ROOT/antigravity-installer" ;;
+    *) cat "$INAYOS_TEST_ROOT/claude-installer" ;;
+esac"#,
     );
+    // Like Google's installer, it edits the shell files of HOME.
+    fs::write(
+        sandbox.root.join("antigravity-installer"),
+        r#"printf 'antigravity installer\n' >> "$INAYOS_TEST_LOG"
+printf 'export PATH\n' >> "$HOME/.zshrc"
+[ "$1" = --dir ] && mkdir -p "$2" && : > "$2/agy" && chmod +x "$2/agy"
+"#,
+    )
+    .unwrap();
+    fs::write(sandbox.home.join(".zshrc"), "# mine\n").unwrap();
     sandbox.fake(
         "bun",
         r#"printf 'bun %s\n' "$*" >> "$INAYOS_TEST_LOG"
@@ -2723,23 +2755,78 @@ fi"#,
             .unwrap();
     }
     assert_eq!(sandbox.calls("claude installer"), 1);
+    assert_eq!(sandbox.calls("antigravity installer"), 1);
+    assert!(sandbox.home.join(".local/bin/agy").is_file());
     assert_eq!(
-        sandbox
-            .calls("bun add --global @playwright/mcp@latest @mariozechner/pi-coding-agent@latest"),
+        fs::read_to_string(sandbox.home.join(".zshrc")).unwrap(),
+        "# mine\n"
+    );
+    assert_eq!(
+        sandbox.calls(
+            "bun add --global @playwright/mcp@latest @earendil-works/pi-coding-agent@latest"
+        ),
         2
     );
     let modules = sandbox.home.join(".bun/install/global/node_modules");
-    assert!(modules.join("@mariozechner/pi-coding-agent").is_dir());
+    assert!(modules.join("@earendil-works/pi-coding-agent").is_dir());
     sandbox
         .with(&io, |ctx| {
             runner::remove(ctx, &[&agents], &[&agents], false)
         })
         .unwrap();
     assert_eq!(
-        sandbox.calls("bun remove --global @playwright/mcp @mariozechner/pi-coding-agent"),
+        sandbox.calls("bun remove --global @playwright/mcp @earendil-works/pi-coding-agent"),
         1
     );
     assert!(!sandbox.home.join(".local/bin/claude").exists());
+    assert!(!sandbox.home.join(".local/bin/agy").exists());
+}
+
+#[test]
+fn update_skips_missing_agents_and_goes_on_after_a_failure() {
+    let sandbox = Sandbox::new("update");
+    let log = |name: &str, exit: u8| {
+        let script = format!("printf '{name} %s\\n' \"$*\" >> \"$INAYOS_TEST_LOG\"\nexit {exit}");
+        crate::tests::program(&sandbox.home.join(".local/bin").join(name), &script);
+    };
+    fs::create_dir_all(sandbox.home.join(".local/bin")).unwrap();
+    // Hides a Bun that the host may have.
+    log("bun", 0);
+    log("claude", 1);
+    log("agy", 0);
+    let agents = crate::AgentsPackages { extra: &[] };
+    let io = Answers::new(None);
+    let update = |system| {
+        let state = std::cell::RefCell::new(crate::state::StateStore::unrecorded());
+        let ctx = Context::new(
+            PackageSystem::Arch,
+            &sandbox.shell,
+            &sandbox.home,
+            &io,
+            &state,
+        );
+        let failures: Vec<String> = runner::update(&ctx, &[&agents], system)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        failures
+    };
+    // Pi is not installed, which is no failure; Claude's failure is named.
+    let failures = update(true);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].starts_with("Claude Code: "), "{failures:?}");
+    assert_eq!(sandbox.calls("paru -Syu --noconfirm"), 1);
+    assert_eq!(sandbox.calls("agy update"), 1);
+
+    log("claude", 0);
+    log("pi", 0);
+    assert_eq!(update(false), Vec::<String>::new());
+    assert_eq!(sandbox.calls("pi update --all"), 1);
+    assert_eq!(
+        sandbox.calls("paru -Syu"),
+        1,
+        "named modules leave the system alone"
+    );
 }
 
 #[test]

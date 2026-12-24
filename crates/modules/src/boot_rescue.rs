@@ -1,6 +1,6 @@
-//! The boot rescue: a system service that watches each boot until a graphical session is
-//! active on seat0, restarts the login screen when it runs without a session, and opens
-//! Claude Code on tty9 with the boot's context when the boot does not get there. Its user,
+//! The boot rescue: a system service that watches seat0 until the shutdown. It brings the
+//! login screen back when a desktop dies, restarts it when it shows nothing, and opens
+//! Claude Code, or a shell, on tty9 with the context when no screen comes up. Its user,
 //! the one who installs it, runs sudo without a password, so Claude can repair the system
 //! from that console.
 //!

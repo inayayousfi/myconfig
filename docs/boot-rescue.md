@@ -2,7 +2,7 @@
 
 This document describes the boot rescue of the InayOS desktop profile: the `boot-rescue` module, `crates/modules/src/boot_rescue.rs`, with its files in `dotfiles/assets/boot-rescue`.
 
-The boot rescue watches each boot until a login screen or a desktop is up. When the boot does not get there, it opens Claude Code on tty9 with the boot's context, so the person can repair the system without typing commands. The person who installs the module runs sudo without a password, which lets Claude repair the system from that console.
+The boot rescue watches the screen from the start of the boot until the shutdown. When a desktop dies, it brings the login screen back. When no login screen comes up, at boot or later, it opens Claude Code on tty9 with the system's context, so the person can repair the system without typing commands, and a shell when Claude ends or cannot run. The person who installs the module runs sudo without a password, which lets Claude repair the system from that console.
 
 ## The module
 
@@ -18,7 +18,7 @@ Install:
 4. writes the files of `dotfiles/assets/boot-rescue` under `/`, the program with mode 0755 and the unit with mode 0644;
 5. writes `/etc/inayos-boot-rescue.conf`, which holds `RESCUE_USER=<user>`, with mode 0644;
 6. writes `/etc/sudoers.d/20-inayos-boot-rescue`, which holds `<user> ALL=(ALL:ALL) NOPASSWD: ALL`, with mode 0440;
-7. enables `inayos-boot-rescue.service`. It does not start it, because the boot it watches is already over.
+7. enables `inayos-boot-rescue.service`. It does not start it, so it runs from the next boot.
 
 Every write is recorded, so `remove` deletes the files and disables the service.
 
@@ -30,17 +30,19 @@ Every write is recorded, so `remove` deletes the files and disables the service.
 
 `/etc/systemd/system/inayos-boot-rescue.service` runs `/usr/local/libexec/inayos-boot-rescue watch` as root. It has no default dependencies and is wanted by `sysinit.target`, `emergency.target` and `rescue.target`, so it starts at the beginning of the boot and also runs when the boot falls into emergency or rescue mode. `IgnoreOnIsolate=yes` keeps it running when systemd isolates one of those targets.
 
-The program checks the boot every two seconds:
+While a graphical session of `seat0` shows something, the program sleeps until the process behind that screen ends, without checking anything meanwhile. That process is the greeter's window for the login screen and KWin for a Plasma desktop. For another desktop, it is the leader of the session. A KWin started inside the desktop does not count.
 
-- When the active session of `seat0` is a Wayland or X11 session, the login screen or a desktop is up, and the program ends.
+While no session shows anything, the program checks every two seconds:
+
 - When `emergency.target` or `rescue.target` is active, it opens the console at once.
+- When the last screen's session is still open 5 seconds after its screen stopped, it ends that session, and plasmalogin then shows the login screen. This is what happens when a program stops the user's `systemd --user`: the desktop stops, but `startplasma-wayland` keeps the session open. KWin's own restart after a crash takes less than 5 seconds, so it keeps its session. When `systemd --user` is stopping, the program first kills what is left of it, because a login during that time gets no desktop. Otherwise it leaves `systemd --user` alone.
 - When `plasmalogin.service` has failed, it restarts it.
+- When `plasmalogin.service` has been active for 30 seconds without a screen, it ends the sessions that show nothing and restarts it. The seconds add up over screens that stay up for less than 30 seconds, so a login screen that keeps crashing counts too.
 - While `plasmalogin.service` is activating, reloading or deactivating, which a restart goes through, it waits for the next check.
-- When `plasmalogin.service` has been active for 30 seconds without such a session, it restarts it. The login screen can run without a session when its greeter exits right after it starts.
-- When no job is left and `plasmalogin.service` is inactive, nothing will start the login screen any more, so it opens the console. The program reads the jobs before the state of `plasmalogin.service`, so a login screen that starts between the two reads counts as started.
-- When jobs still wait and `plasmalogin.service` is inactive 120 seconds after the program started, or after its last restart of `plasmalogin.service`, the boot is stuck, so it opens the console. The program starts when the initramfs hands over, so the time spent in the initramfs, such as typing a recovery key, does not count.
+- When no job is left and `plasmalogin.service` is inactive, nothing will start the login screen any more, so it opens the console. Stopping `plasmalogin.service` by hand does this too.
+- When jobs still wait and `plasmalogin.service` is inactive 120 seconds after the program started, after its last restart of `plasmalogin.service` or after the last screen stopped, the system is stuck, so it opens the console. The program starts when the initramfs hands over, so the time spent in the initramfs, such as typing a recovery key, does not count.
 
-After three restarts of `plasmalogin.service`, the next failure opens the console instead of a fourth restart. The program writes each restart to the journal.
+After three restarts of `plasmalogin.service`, the next failure opens the console instead of a fourth restart. A screen that stays up for 30 seconds sets the count back to zero. Ten seconds into each wait, the program switches to tty9 and writes how many restarts it did and what comes next. It switches back when a screen comes up. The program writes each action to the journal.
 
 `inayos-boot-rescue rescue [REASON]` opens the console at once. It tests the console on a running system. With the reason `test`, the prompt forbids Claude to restart or change anything, because the person's desktop is running on another console: `sudo systemd-run --unit=inayos-boot-rescue-test /usr/local/libexec/inayos-boot-rescue rescue test`, then `sudo pkill -t tty9` closes it. `runuser` opens a logind session for the console's programs, so stopping the unit leaves them running.
 
@@ -58,6 +60,8 @@ In rescue mode, which does not start NetworkManager, it starts NetworkManager wi
 
 Claude also runs with `--remote-control "Boot rescue"`, so its session appears under that name in claude.ai/code and in the Claude app. The person answers it from there, because without an on-screen keyboard they cannot type on the console. The prompt asks Claude to send the person a notification when it has a tool for that. Remote Control needs the user's Claude login to be valid.
 
-When Claude cannot run, or after it ends, the console prints the start of the context and opens the user's login shell. In emergency mode the network is usually down, so the console usually opens the shell. When that shell ends, the console tries Claude again.
+When Claude cannot run, or each time it ends, Ctrl-C included, the console prints what happened, the start of the context and the command that brings the desktop back, then opens the user's login shell. Ctrl-C during the wait for the network opens that shell too. When the login shell fails within 3 seconds, a plain bash that reads no configuration takes its place. In emergency mode the network is usually down, so the console usually opens the shell. When the shell ends, the console tries Claude again.
+
+The kernel hangs tty9 up when the program that owns it ends, so the console opens tty9 again for each program it runs.
 
 The console cannot help with a failure before the system's own root file system starts, such as a missing root disk or a broken initramfs, because the program lives on that file system. The boot guard's "Previous system" entry in rEFInd covers those failures where the boot guard runs (see `docs/boot-guard.md`).

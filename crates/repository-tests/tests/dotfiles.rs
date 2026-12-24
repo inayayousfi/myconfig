@@ -376,7 +376,7 @@ fn kanata_starts_on_its_off_layer_and_follows_its_tray() {
     assert!(has_line(&engine, "RestartMode=direct"));
     assert!(has_line(
         &tray,
-        "ExecStopPost=-/usr/bin/systemctl --user stop inayos-kanata.service"
+        "ExecStopPost=-/usr/bin/systemctl --user --no-block stop inayos-kanata.service"
     ));
     let handy = text(dotfiles().join("handy/.config/systemd/user/inayos-handy.service"));
     assert!(
@@ -468,73 +468,75 @@ fn the_plasma_layout_script_records_its_version_and_defers_without_plasma() {
     );
 }
 
-/// Runs the boot rescue's `watch` against a fake systemd whose state lives in files under
-/// the scratch folder, on a clock that `sleep` advances. The console is replaced by a
-/// function that prints its reason, and the result is everything the run printed.
+/// Runs the boot rescue's `watch` against a fake system on a clock that `sleep` advances.
+/// `script` runs before each check, with the clock in `$clock`, and changes the system
+/// through files under `$STATE`: `dm` holds the state of plasmalogin, `jobs` the waiting
+/// jobs, `emergency` exists in emergency mode, `session` holds the id and the class of the
+/// session on seat0, and `lit` exists while that session shows something. A restart of
+/// plasmalogin and the end of a session run `on_restart` and `on_end`. The console is a
+/// function that prints its reason, and the result is everything the run printed. The fakes
+/// leave the real names of processes and sessions unchecked.
 fn boot_rescue_watch(
     scratch: &Scratch,
-    state: &[&str],
-    jobs: &str,
-    fixed_by_restart: bool,
-) -> String {
-    boot_rescue_watch_from(scratch, 5, state, jobs, fixed_by_restart)
-}
-
-/// `boot_rescue_watch` with the watcher starting `start` seconds after the kernel.
-fn boot_rescue_watch_from(
-    scratch: &Scratch,
     start: u32,
-    state: &[&str],
-    jobs: &str,
-    fixed_by_restart: bool,
+    script: &str,
+    on_restart: &str,
+    on_end: &str,
 ) -> String {
     let root = &scratch.0;
     let bin = root.join("bin");
     fs::create_dir_all(&bin).unwrap();
-    for file in state {
-        fs::write(root.join(file), "").unwrap();
-    }
-    fs::write(root.join("jobs"), jobs).unwrap();
-    let fix = if fixed_by_restart {
-        r#": > "$STATE/session""#
-    } else {
-        ":"
-    };
     program(
         &bin.join("systemctl"),
         &format!(
             r#"[ "$1" = -q ] && shift
 case "$1 $2" in
     "is-active emergency.target") [ -e "$STATE/emergency" ] ;;
-    "is-active rescue.target") [ -e "$STATE/rescue" ] ;;
-    "show plasmalogin.service") if [ -e "$STATE/dm-failed" ]; then echo failed
-        elif [ -e "$STATE/dm-active" ]; then echo active; else echo inactive; fi ;;
-    "list-jobs --no-legend") cat "$STATE/jobs" ;;
-    "reset-failed plasmalogin.service") rm -f "$STATE/dm-failed" ;;
-    "restart --no-block") echo "restarted plasmalogin"; {fix} ;;
+    "show plasmalogin.service") cat "$STATE/dm" 2>/dev/null || echo inactive ;;
+    "list-jobs --no-legend") cat "$STATE/jobs" 2>/dev/null ;;
+    "reset-failed plasmalogin.service") ;;
+    "restart --no-block") echo "restarted plasmalogin"; {on_restart} ;;
     *) exit 1 ;;
 esac"#
         ),
     );
     program(
         &bin.join("loginctl"),
-        r#"case "$1" in
-    show-seat) [ -e "$STATE/session" ] && echo 2 ;;
-    show-session) echo wayland ;;
-esac"#,
+        &format!(
+            r#"read -r id class < "$STATE/session" 2>/dev/null
+case "$1 $*" in
+    show-seat*) echo "$id" ;;
+    show-session*TTY*) ;;
+    show-session*) printf 'Type=wayland\nState=active\nUser=1000\nLeader=7\nDesktop=KDE\nClass=%s\n' "$class" ;;
+    terminate-session*) echo "ended session $2"; rm "$STATE/session"; {on_end} ;;
+esac"#
+        ),
+    );
+    // The real one would switch the consoles of the computer that runs the test.
+    program(&bin.join("chvt"), "exit 0");
+    program(
+        &bin.join("ps"),
+        r#"[ -e "$STATE/lit" ] || exit 0
+echo "41 plasma-login-gr 0::/user.slice/plasma-login.service"
+echo "42 kwin_wayland 0::/user.slice/plasma-kwin_wayland.service""#,
     );
     let harness = r#"
 . "$1"
-clock=$2
+clock=$2 script=$3
 uptime_seconds() { echo "$clock"; }
-sleep() { clock=$((clock + $1)); [ "$clock" -lt 1200 ] || { echo "still watching"; exit 1; }; }
+sleep() { clock=$((clock + $1)); [ "$clock" -lt 1200 ] || { echo "still watching"; exit 1; }; eval "$script"; }
+# A screen that shows something stays up for 100 seconds.
+waitpid() { clock=$((clock + 100)); rm "$STATE/lit"; echo "screen of process $1 stopped"; }
+notice() { echo "notice: $1"; }
 open_console() { echo "console: $1"; exit 0; }
+eval "$script"
 watch
 "#;
     let output = Command::new("bash")
         .args(["-c", harness, "harness"])
         .arg(dotfiles().join("assets/boot-rescue/usr/local/libexec/inayos-boot-rescue"))
         .arg(start.to_string())
+        .arg(script)
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env("STATE", root)
         .output()
@@ -542,52 +544,64 @@ watch
     String::from_utf8(output.stdout).unwrap()
 }
 
+/// Commands that bring the login screen up.
+const LOGIN_SCREEN: &str = r#"echo c1 greeter > "$STATE/session"; : > "$STATE/lit""#;
+
 #[test]
-fn the_boot_rescue_ends_once_the_login_screen_is_up() {
-    let scratch = Scratch::new("rescue-up");
-    let output = boot_rescue_watch(&scratch, &["dm-active", "session"], "", false);
-    assert!(output.contains("a graphical session is active"), "{output}");
+fn a_desktop_that_loses_its_screen_brings_the_login_screen_back() {
+    let scratch = Scratch::new("rescue-lost-desktop");
+    fs::write(scratch.0.join("dm"), "active").unwrap();
+    fs::write(scratch.0.join("session"), "5 user").unwrap();
+    fs::write(scratch.0.join("lit"), "").unwrap();
+    let output = boot_rescue_watch(&scratch, 5, ":", ":", LOGIN_SCREEN);
+    let ended = output.find("ended session 5").expect(&output);
+    let login = output.find("session c1 is up").expect(&output);
+    assert!(ended < login, "{output}");
+    assert!(!output[..login].contains("restarted"), "{output}");
+}
+
+#[test]
+fn a_compositor_that_restarts_at_once_keeps_its_session() {
+    let scratch = Scratch::new("rescue-kwin-restarts");
+    fs::write(scratch.0.join("dm"), "active").unwrap();
+    fs::write(scratch.0.join("session"), "5 user").unwrap();
+    let output = boot_rescue_watch(&scratch, 5, r#": > "$STATE/lit""#, ":", ":");
+    assert!(output.contains("still watching"), "{output}");
+    assert!(!output.contains("ended session"), "{output}");
     assert!(!output.contains("restarted"), "{output}");
 }
 
 #[test]
-fn the_boot_rescue_restarts_a_login_screen_that_runs_without_a_session() {
+fn a_restart_brings_back_a_login_screen_that_shows_nothing() {
     let scratch = Scratch::new("rescue-restart");
-    let output = boot_rescue_watch(&scratch, &["dm-active"], "", true);
-    assert_eq!(
-        output.matches("restarted plasmalogin").count(),
-        1,
-        "{output}"
-    );
-    assert!(output.contains("a graphical session is active"), "{output}");
+    fs::write(scratch.0.join("dm"), "active").unwrap();
+    let output = boot_rescue_watch(&scratch, 5, ":", LOGIN_SCREEN, ":");
+    let login = output.find("session c1 is up").expect(&output);
+    assert_eq!(output[..login].matches("restarted plasmalogin").count(), 1);
 }
 
 #[test]
-fn the_boot_rescue_opens_the_console_after_three_failed_restarts() {
-    let scratch = Scratch::new("rescue-console");
-    let output = boot_rescue_watch(&scratch, &["dm-active"], "", false);
-    assert_eq!(
-        output.matches("restarted plasmalogin").count(),
-        3,
-        "{output}"
-    );
-    assert!(
-        output.contains(
-            "console: plasmalogin.service runs, but no login screen came up after 3 restarts"
-        ),
-        "{output}"
-    );
+fn the_console_opens_after_three_restarts_without_a_screen() {
+    for state in ["active", "failed"] {
+        let scratch = Scratch::new(&format!("rescue-console-{state}"));
+        fs::write(scratch.0.join("dm"), state).unwrap();
+        let output = boot_rescue_watch(&scratch, 5, ":", ":", ":");
+        assert_eq!(
+            output.matches("restarted plasmalogin").count(),
+            3,
+            "{output}"
+        );
+        assert!(output.contains("console: plasmalogin.service"), "{output}");
+        assert!(output.contains("after 3 restarts"), "{output}");
+    }
 }
 
 #[test]
-fn the_boot_rescue_opens_the_console_at_once_in_emergency_mode() {
+fn the_console_opens_at_once_in_emergency_mode() {
     let scratch = Scratch::new("rescue-emergency");
-    let output = boot_rescue_watch(
-        &scratch,
-        &["emergency"],
-        "1 local-fs.target start waiting\n",
-        false,
-    );
+    fs::write(scratch.0.join("emergency"), "").unwrap();
+    fs::write(scratch.0.join("jobs"), "1 local-fs.target start waiting\n").unwrap();
+    let output = boot_rescue_watch(&scratch, 5, ":", ":", ":");
     assert_eq!(
         output.trim(),
         "console: the system is in emergency or rescue mode"
@@ -595,26 +609,33 @@ fn the_boot_rescue_opens_the_console_at_once_in_emergency_mode() {
 }
 
 #[test]
-fn the_boot_rescue_opens_the_console_when_the_boot_ends_without_a_login_screen() {
+fn the_console_opens_when_nothing_starts_the_login_screen() {
     let scratch = Scratch::new("rescue-no-dm");
-    let output = boot_rescue_watch(&scratch, &[], "", false);
+    let output = boot_rescue_watch(&scratch, 5, ":", ":", ":");
     assert!(
-        output.contains("console: the boot ended without starting plasmalogin.service"),
+        output.contains("console: plasmalogin.service is stopped and nothing is starting it"),
         "{output}"
     );
 }
 
+/// The wait counts from the start of the watcher, so time spent in the initramfs, such as
+/// typing a recovery key, does not make the boot look stuck.
 #[test]
-fn the_boot_rescue_opens_the_console_when_jobs_still_wait_after_two_minutes() {
-    let scratch = Scratch::new("rescue-stuck");
-    let output = boot_rescue_watch(
-        &scratch,
-        &[],
-        "7 plasmalogin.service start waiting\n",
-        false,
-    );
-    assert!(output.contains("console: the boot is stuck"), "{output}");
-    assert!(!output.contains("restarted"), "{output}");
+fn the_console_opens_when_jobs_still_wait_two_minutes_after_the_watcher_started() {
+    for start in [5, 300] {
+        let scratch = Scratch::new(&format!("rescue-stuck-{start}"));
+        fs::write(
+            scratch.0.join("jobs"),
+            "7 plasmalogin.service start waiting\n",
+        )
+        .unwrap();
+        let output = boot_rescue_watch(&scratch, start, ":", ":", ":");
+        assert!(
+            output.contains("console: the system is stuck: jobs still wait 120s later"),
+            "{output}"
+        );
+        assert!(!output.contains("restarted"), "{output}");
+    }
 }
 
 #[test]
@@ -636,22 +657,6 @@ fn the_boot_rescue_service_is_valid() {
     let copy = scratch.0.join("inayos-boot-rescue.service");
     fs::write(&copy, contents).unwrap();
     run(Command::new("systemd-analyze").arg("verify").arg(copy));
-}
-
-#[test]
-fn time_spent_in_the_initramfs_does_not_count_as_a_stuck_boot() {
-    let scratch = Scratch::new("rescue-slow-initramfs");
-    let output = boot_rescue_watch_from(
-        &scratch,
-        300,
-        &[],
-        "7 plasmalogin.service start waiting\n",
-        false,
-    );
-    assert!(
-        output.contains("console: the boot is stuck: jobs still wait 120s later"),
-        "{output}"
-    );
 }
 
 /// A fake sysfs for the wake sources hook, under `root/sys`.

@@ -7,7 +7,7 @@ PartOf=graphical-session.target
 [Service]
 Type=simple
 ExecStart=%h/.local/bin/inayos-kanata-tray
-ExecStopPost=-/usr/bin/systemctl --user stop inayos-kanata.service
+ExecStopPost=-/usr/bin/systemctl --user --no-block stop inayos-kanata.service
 Restart=always
 RestartSec=3
 

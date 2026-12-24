@@ -1,9 +1,10 @@
-# InayOS boot rescue: watches each boot until a graphical session is active on seat0, and
-# opens a rescue console on tty9 when the boot does not get there. It starts without the
-# default dependencies, so it also runs when the boot falls into emergency or rescue mode,
-# and it survives the isolation of those targets.
+# InayOS boot rescue: watches seat0 from the start of the boot until the shutdown. It
+# brings the login screen back when a desktop dies, and opens a rescue console on tty9 when
+# no login screen comes up. It starts without the default dependencies, so it also runs when
+# the boot falls into emergency or rescue mode, and it survives the isolation of those
+# targets.
 [Unit]
-Description=Open a rescue console when the boot does not reach a login screen
+Description=Bring the login screen back, or open a rescue console
 DefaultDependencies=no
 IgnoreOnIsolate=yes
 Conflicts=shutdown.target
@@ -12,6 +13,8 @@ Before=shutdown.target
 [Service]
 Type=simple
 ExecStart=/usr/local/libexec/inayos-boot-rescue watch
+Restart=always
+RestartSec=2
 RuntimeDirectory=inayos-boot-rescue
 RuntimeDirectoryPreserve=yes
 

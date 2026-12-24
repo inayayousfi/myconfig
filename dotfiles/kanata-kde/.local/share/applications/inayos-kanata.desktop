@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Kanata
+Comment=Start or restart the keyboard remapper and its tray icon
+Comment[fr]=Démarrer ou redémarrer Kanata et son icône
+Icon=input-keyboard
+Exec=sh -c "systemctl --user restart inayos-kanata.service && systemctl --user start inayos-kanata-tray.service"
+StartupNotify=false
+Categories=Utility;
+Keywords=keyboard;clavier;restart;redémarrer;

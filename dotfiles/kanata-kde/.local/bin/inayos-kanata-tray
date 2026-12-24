@@ -117,6 +117,8 @@ def run_tray():
     app = QApplication(sys.argv)
     app.setApplicationName("InayOS Kanata")
     app.setQuitOnLastWindowClosed(False)
+    # Qt otherwise quits when the icon hides, which it does while Kanata restarts.
+    app.setQuitLockEnabled(False)
 
     tray = QSystemTrayIcon(QIcon(str(ICON)), app)
     tray.setToolTip("Kanata: connecting")
@@ -146,6 +148,8 @@ def run_tray():
         mode_actions[mode] = action
 
     menu.addSeparator()
+    restart_action = QAction("Restart", menu)
+    menu.addAction(restart_action)
     quit_action = QAction("Quit", menu)
     menu.addAction(quit_action)
 
@@ -180,25 +184,26 @@ def run_tray():
                 elif "Error" in value:
                     tray.showMessage("Kanata", value["Error"].get("msg", "Unknown error"))
 
-    def quit_all():
+    def control_service(verb, unit):
         result = subprocess.run(
-            [
-                "systemctl",
-                "--user",
-                "--no-block",
-                "stop",
-                "inayos-kanata-tray.service",
-            ],
+            ["systemctl", "--user", "--no-block", verb, unit],
             capture_output=True,
             text=True,
             timeout=10,
             check=False,
         )
         if result.returncode != 0:
-            tray.showMessage("Kanata", result.stderr.strip() or "Could not stop Kanata")
-            return
-        quit_action.setEnabled(False)
+            tray.showMessage("Kanata", result.stderr.strip() or f"Could not {verb} Kanata")
+        return result.returncode == 0
 
+    def restart_kanata():
+        control_service("restart", "inayos-kanata.service")
+
+    def quit_all():
+        if control_service("stop", "inayos-kanata-tray.service"):
+            quit_action.setEnabled(False)
+
+    restart_action.triggered.connect(restart_kanata)
     quit_action.triggered.connect(quit_all)
     tray.setContextMenu(menu)
 

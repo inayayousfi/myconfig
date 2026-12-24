@@ -33,6 +33,8 @@ To test it, before ending a step, list the background tasks you started that sti
 
 Find a process by the ID you kept, or by a pattern that cannot match the search itself, so that a command does not wait on or stop the shell that runs it. A search over command lines, such as `pgrep -f` or `pkill -f`, also sees the command line of the shell that runs the search, so a loop can wait on itself and a `pkill` can kill your own SSH command. When you kept no ID, match the exact program name with `pgrep -x`, or write the pattern so that its own text does not match it, for example `pgrep -f '[w]pt noise'`. Before a `pkill`, run `pgrep -a` with the same options and pattern, and read what it would stop.
 
+Stop a process by the ID you kept when you started it, or with the tool that started it, such as your harness's stop command or `systemctl stop`. To stop a whole group, start it with `setsid` and stop that group. Before a `kill`, print the command line of each ID it will receive, and read it before you send the signal.
+
 ## Send a script over SSH as a file
 
 Send a script of more than one line as a file on standard input, for example `ssh HOST 'bash -s' < script.sh`, instead of one command quoted inside another. Each shell on the way removes a layer of quotes, so a nested command often runs something other than what you wrote. Windows hosts have their own rules for this, recorded in `~/environment.md`.

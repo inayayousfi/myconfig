@@ -3,7 +3,6 @@ name: inaya-learning
 description: Use when I want to learn something in any field, for example a notion I name, or something finished that draws me and that I do not understand yet, such as an article, a proof or a program. Also use it when I paste something I do not understand, and when I want to come back to something I learned, for example to practise it or to check that it held.
 ---
 
-
 # inaya-learning
 
 This skill says how to help me understand one thing I came to learn, in any field. Its instructions come from research on tutoring. Each one gives its reason and a test. Run the tests on every message before you send it, because you can break an instruction and still find your message fine when you reread it. When a test fails, correct the message and run the tests again.

@@ -1,0 +1,482 @@
+#!/usr/bin/env python3
+
+from pathlib import Path
+import hashlib
+import json
+import os
+import shlex
+import subprocess
+import sys
+import threading
+import time
+
+ICON = Path(__file__).with_name("inayos-media.svg")
+STATE = (
+    Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    / "inayos/media-tray.json"
+)
+PREFIX = "inayos_media_"
+STEREO = "front-left,front-right"
+MODES = (("normal", "Normal"), ("mono", "Mono"), ("swap", "Swap left/right"))
+ERRORS = (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError, KeyError)
+
+
+class AudioRouting:
+    """Plays on the selected outputs, each in its own mode.
+
+    An output in Mono or Swap plays through a virtual sink in front of it, and
+    several outputs play through one virtual sink that feeds them all.
+    """
+
+    def __init__(self, state=STATE):
+        self.state = state
+        self.selected, self.modes = [], {}
+        # What the last pass left: outputs played on, connected outputs, default sink.
+        self.active, self.connected, self.target = [], None, None
+        try:
+            saved = json.loads(state.read_text())
+            self.selected, self.modes = list(saved["selected"]), dict(saved["modes"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def save(self):
+        self.state.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.state.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"selected": self.selected, "modes": self.modes}))
+        temporary.replace(self.state)
+
+    def command(self, *args):
+        result = subprocess.run(
+            ["pactl", *args], capture_output=True, text=True, timeout=5, check=False
+        )
+        if result.returncode != 0:
+            raise RuntimeError(result.stderr.strip() or "Audio command failed")
+        return result.stdout.strip()
+
+    def listing(self, kind):
+        return json.loads(self.command("--format=json", "list", kind))
+
+    def modules(self):
+        """The loaded virtual sinks of this program: module index by sink name."""
+        modules = {}
+        for line in self.command("list", "short", "modules").splitlines():
+            fields = line.split("\t")
+            if len(fields) < 3 or fields[1] not in ("module-remap-sink", "module-combine-sink"):
+                continue
+            args = dict(arg.split("=", 1) for arg in shlex.split(fields[2]) if "=" in arg)
+            if args.get("sink_name", "").startswith(PREFIX):
+                modules[args["sink_name"]] = fields[0]
+        return modules
+
+    @staticmethod
+    def node(kind, *names):
+        digest = hashlib.sha256("\n".join(names).encode()).hexdigest()[:16]
+        return f"{PREFIX}{kind}_{digest}"
+
+    @staticmethod
+    def label(sink):
+        description = sink.get("description")
+        if description and description != "(null)":
+            return description
+        props = sink.get("properties", {})
+        return props.get("device.description") or props.get("node.nick") or sink["name"]
+
+    def outputs(self):
+        """The connected devices, without virtual sinks, by name."""
+        return {
+            sink["name"]: sink for sink in self.listing("sinks")
+            if "device.api" in sink.get("properties", {})
+        }
+
+    def mode(self, sink):
+        mode = self.modes.get(sink["name"], "normal")
+        return "normal" if mode == "swap" and sink["channel_map"] != STEREO else mode
+
+    def select(self, name, checked):
+        chosen = [item for item in self.active if item != name] + ([name] if checked else [])
+        if chosen:
+            self.selected, self.target = chosen, None
+            self.save()
+        self.apply()
+
+    def set_mode(self, name, mode):
+        self.modes[name] = mode
+        self.save()
+        self.apply()
+
+    def follow_default(self, default, outputs, sinks):
+        """Take over an output chosen elsewhere, such as in the desktop's volume control.
+
+        Returns False when that choice is a virtual sink of another program.
+        """
+        if self.target is None or default == self.target or self.target not in sinks:
+            return True
+        # The audio server picks a default by itself when a device comes or goes.
+        if set(outputs) != self.connected:
+            return True
+        for name in outputs:
+            if default in (name, self.node("mono", name), self.node("swap", name)):
+                self.selected = [name]
+                self.save()
+                return True
+        return False
+
+    def apply(self):
+        """Bring the audio server to the selected outputs and modes."""
+        outputs = self.outputs()
+        sinks = {sink["name"] for sink in self.listing("sinks")}
+        default = self.command("get-default-sink")
+        loaded = self.modules()
+        if not self.follow_default(default, outputs, sinks):
+            return
+        chosen = [name for name in self.selected if name in outputs]
+        if not chosen and outputs:
+            chosen = [default if default in outputs else max(
+                outputs, key=lambda name: int(
+                    outputs[name]["properties"].get("priority.session", 0)
+                )
+            )]
+
+        wanted, targets = {}, []
+        for name in chosen:
+            mode, label = self.mode(outputs[name]), self.label(outputs[name])
+            if mode == "normal":
+                targets.append(name)
+                continue
+            node = self.node(mode, name)
+            targets.append(node)
+            channels = {
+                "mono": ("channels=1", "channel_map=mono", "master_channel_map=mono", "remix=yes"),
+                "swap": ("channels=2", f"channel_map={STEREO}",
+                         "master_channel_map=front-right,front-left", "remix=no"),
+            }[mode]
+            wanted[node] = (
+                "module-remap-sink", f"sink_name={node}", f"master={json.dumps(name)}",
+                *channels, self.description(f"{label} ({mode})"),
+            )
+        target = targets[0] if targets else None
+        if len(targets) > 1:
+            target = self.node("all", *targets)
+            wanted[target] = (
+                "module-combine-sink", f"sink_name={target}", f"slaves={','.join(targets)}",
+                "channels=2", f"channel_map={STEREO}", "latency_compensate=true",
+                self.description(" + ".join(self.label(outputs[name]) for name in chosen)),
+            )
+
+        for node, args in wanted.items():
+            if node not in loaded:
+                self.command("load-module", *args)
+        if target:
+            if default != target:
+                self.command("set-default-sink", target)
+            self.move_playback({*self.active, *chosen, *loaded, *wanted} - {target}, target)
+        # The combined sink goes first, because it plays into the others.
+        for node in sorted(loaded, key=lambda name: not name.startswith(PREFIX + "all_")):
+            if node not in wanted:
+                self.command("unload-module", loaded[node])
+        self.active, self.connected, self.target = chosen, set(outputs), target
+
+    @staticmethod
+    def description(text):
+        text = "".join(char for char in text if char not in "\"'\\")
+        return f"sink_properties=\"device.description='{text}'\""
+
+    def move_playback(self, sources, target):
+        sinks = {sink["name"]: sink["index"] for sink in self.listing("sinks")}
+        if target not in sinks:
+            raise RuntimeError("The selected audio output disconnected")
+        indexes = {sinks[name] for name in sources if name in sinks}
+        for stream in self.listing("sink-inputs"):
+            # Never move a virtual sink's own connection into itself.
+            props = stream.get("properties", {})
+            internal = props.get("node.name", "").startswith("output." + PREFIX)
+            if stream["sink"] not in indexes or internal:
+                continue
+            try:
+                self.command("move-sink-input", str(stream["index"]), target)
+            except RuntimeError:
+                # A playback stream can end between listing and moving it.
+                remaining = self.listing("sink-inputs")
+                if any(item["index"] == stream["index"] for item in remaining):
+                    raise
+
+
+def best_rate(output, others):
+    """The rate `output` accepts that most of `others` accept too, highest first.
+
+    Each device is a list of (lowest, highest) rate ranges. Counting devices
+    keeps one low-rate microphone from lowering the rate of everything else.
+    """
+    def accepts(ranges, rate):
+        return any(low <= rate <= high for low, high in ranges)
+
+    limits = {high for ranges in [output, *others] for _, high in ranges}
+    return max(
+        (rate for rate in limits if accepts(output, rate)),
+        key=lambda rate: (sum(accepts(ranges, rate) for ranges in others), rate),
+    )
+
+
+class SampleRate:
+    """Puts an output, and PipeWire with it, back on a rate the devices share."""
+
+    # Rates in use differ by 8 % or more; clocks drift by far less than 1 %.
+    TOLERANCE = 0.01
+
+    def __init__(self, routing):
+        self.routing = routing
+
+    @staticmethod
+    def run(*args):
+        result = subprocess.run(
+            args, capture_output=True, text=True, timeout=5, check=False
+        )
+        if result.returncode != 0:
+            raise RuntimeError(result.stderr.strip() or f"{args[0]} failed")
+        return result.stdout
+
+    def set_clock(self, key, value):
+        self.run("pw-metadata", "-n", "settings", "0", f"clock.{key}", str(value))
+
+    def devices(self):
+        """Properties and accepted rate ranges of each connected device, by name."""
+        devices = {}
+        for item in json.loads(self.run("pw-dump")):
+            info = item.get("info") or {}
+            props = info.get("props") or {}
+            if not props.get("media.class", "").startswith(("Audio/Sink", "Audio/Source")):
+                continue
+            if "device.api" not in props:
+                continue
+            ranges = []
+            for form in info.get("params", {}).get("EnumFormat", []):
+                rate = form.get("rate")
+                if form.get("mediaSubtype") != "raw" or not rate:
+                    continue
+                if not isinstance(rate, dict):
+                    ranges.append((rate, rate))
+                elif "min" in rate:
+                    ranges.append((rate["min"], rate["max"]))
+                else:
+                    ranges.extend((value, value) for value in rate.values())
+            if ranges:
+                devices[props["node.name"]] = (props, ranges)
+        return devices
+
+    def wait_for(self, name, reached, failure):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            for sink in self.routing.listing("sinks"):
+                if sink["name"] == name and reached(sink):
+                    return
+            time.sleep(0.2)
+        raise RuntimeError(failure)
+
+    def switch(self, name, rate):
+        self.set_clock("force-rate", rate)
+        self.wait_for(
+            name,
+            lambda sink: sink["sample_specification"].endswith(f" {rate}Hz"),
+            f"The output did not switch to {rate} Hz",
+        )
+        # Leave the device time to lock onto the new rate.
+        time.sleep(1)
+
+    def reopen(self, name):
+        self.routing.command("suspend-sink", name, "1")
+        try:
+            self.wait_for(
+                name, lambda sink: sink["state"] == "SUSPENDED", "The output did not close"
+            )
+        finally:
+            self.routing.command("suspend-sink", name, "0")
+
+    @staticmethod
+    def measure(props):
+        """The rate the device really plays at, or None when it cannot be known."""
+        if props["device.api"] != "alsa":
+            return None
+        card = Path("/proc/asound") / f"card{props['alsa.card']}"
+        stream = card / "stream0"
+        # A USB output that sends no feedback only shows the rate it was asked for.
+        if stream.exists() and "Feedback Format" not in stream.read_text():
+            return None
+        status = card / f"pcm{props['alsa.device']}p" / f"sub{props['alsa.subdevice']}" / "status"
+
+        def position():
+            lines = (line.partition(":") for line in status.read_text().splitlines())
+            fields = {key.strip(): value for key, _, value in lines}
+            if "hw_ptr" not in fields:
+                raise RuntimeError("The output stopped during the measurement")
+            return int(fields["hw_ptr"]), float(fields["tstamp"])
+
+        first, start = position()
+        time.sleep(3)
+        last, end = position()
+        if end <= start:
+            raise RuntimeError("The output stopped during the measurement")
+        return (last - first) / (end - start)
+
+    def repair(self, name):
+        """Repair the output `name` and return a one-line result."""
+        devices = self.devices()
+        if name not in devices:
+            raise RuntimeError("The output does not say which rates it accepts")
+        props, ranges = devices[name]
+        rate = best_rate(ranges, [other for key, (_, other) in devices.items() if key != name])
+        # A device stuck on a wrong rate only moves when asked for a different one.
+        detours = {limit for pair in ranges for limit in pair} - {rate}
+
+        silence = subprocess.Popen(
+            ["pacat", "--playback", f"--device={name}", "/dev/zero"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        try:
+            self.wait_for(name, lambda sink: sink["state"] == "RUNNING", "The output did not start")
+            if detours:
+                self.switch(name, max(detours))
+            else:
+                self.reopen(name)
+            self.switch(name, rate)
+            self.set_clock("allowed-rates", f"[ {rate} ]")
+            self.set_clock("rate", rate)
+            self.set_clock("force-rate", 0)
+            measured = self.measure(props)
+        finally:
+            silence.terminate()
+            silence.wait()
+            self.set_clock("force-rate", 0)
+
+        label = props.get("node.description") or name
+        if measured is None:
+            return f"{label}: set to {rate} Hz. This device's real rate cannot be measured."
+        if abs(measured / rate - 1) > self.TOLERANCE:
+            raise RuntimeError(f"{label}: still plays at {measured:.0f} Hz instead of {rate} Hz")
+        return f"{label}: {rate} Hz, OK"
+
+
+def run_tray():
+    from PySide6.QtCore import QObject, QTimer, Signal
+    from PySide6.QtGui import QAction, QActionGroup, QIcon
+    from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("InayOS Media Tray")
+    app.setQuitOnLastWindowClosed(False)
+
+    tray = QSystemTrayIcon(QIcon(str(ICON)), app)
+    tray.setToolTip("InayOS Media Tray")
+    menu = QMenu()
+    repair_rate = QAction("Repair Sample Rate", app)
+    quit_action = QAction("Quit", app)
+    routing = AudioRouting()
+    sample_rate = SampleRate(routing)
+
+    class Repair(QObject):
+        finished = Signal(str)
+
+    repair = Repair()
+    shown = None
+    last_error = None
+
+    def attempt(action, *args):
+        nonlocal last_error
+        try:
+            action(*args)
+            build_menu()
+            last_error = None
+        except ERRORS as error:
+            message = str(error)
+            if message != last_error:
+                tray.showMessage("InayOS Media Tray", message)
+            last_error = message
+
+    def change(action, *args):
+        nonlocal shown
+        # A click changes a checkbox by itself, so the menu is always drawn again.
+        shown = None
+        # The menu that sent the click cannot be rebuilt before the click ends.
+        QTimer.singleShot(0, lambda: attempt(action, *args))
+
+    def build_menu():
+        nonlocal shown
+        titles = dict(MODES)
+        rows = [
+            (name, routing.label(sink), name in routing.active, routing.mode(sink),
+             sink["channel_map"] == STEREO)
+            for name, sink in routing.outputs().items()
+        ]
+        if rows == shown:
+            return
+        menu.clear()
+        menu.addSection("Outputs")
+        for name, label, active, _, _ in rows:
+            action = menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(active)
+            action.triggered.connect(
+                lambda checked, target=name: change(routing.select, target, checked)
+            )
+        if not rows:
+            menu.addAction("No outputs connected").setEnabled(False)
+        menu.addSection("Modes")
+        for name, label, _, mode, stereo in rows:
+            modes = menu.addMenu(f"{label}: {titles[mode]}")
+            group = QActionGroup(modes)
+            for key, title in MODES:
+                action = modes.addAction(title)
+                action.setCheckable(True)
+                action.setChecked(key == mode)
+                action.setEnabled(key != "swap" or stereo)
+                group.addAction(action)
+                action.triggered.connect(
+                    lambda _checked, target=name, value=key: change(routing.set_mode, target, value)
+                )
+        menu.addSeparator()
+        menu.addAction(repair_rate)
+        menu.addSeparator()
+        menu.addAction(quit_action)
+        tray.setToolTip("\n".join(
+            ["InayOS Media Tray"]
+            + [f"{label}: {titles[mode]}" for _, label, active, mode, _ in rows if active]
+        ))
+        shown = rows
+
+    def start_repair():
+        def work():
+            results = []
+            for name in list(routing.active):
+                try:
+                    results.append(sample_rate.repair(name))
+                except ERRORS as error:
+                    results.append(f"Repair failed. {error}")
+            repair.finished.emit("\n".join(results) or "No output is active")
+
+        repair_rate.setEnabled(False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def finish_repair(result):
+        repair_rate.setEnabled(True)
+        tray.showMessage("Repair Sample Rate", result)
+
+    def quit_tray():
+        subprocess.run(
+            ["systemctl", "--user", "--no-block", "stop", "inayos-media-tray.service"],
+            check=False,
+        )
+
+    repair_rate.triggered.connect(start_repair)
+    repair.finished.connect(finish_repair)
+    quit_action.triggered.connect(quit_tray)
+    attempt(routing.apply)
+    tray.setContextMenu(menu)
+    tray.show()
+    timer = QTimer(app)
+    timer.setInterval(3000)
+    timer.timeout.connect(lambda: attempt(routing.apply))
+    timer.start()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_tray())

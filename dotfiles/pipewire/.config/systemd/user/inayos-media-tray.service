@@ -1,11 +1,11 @@
 [Unit]
-Description=InayOS PipeWire mono toggle
+Description=InayOS Media Tray
 After=graphical-session.target wireplumber.service
 PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/inayos-pipewire-tray
+ExecStart=%h/.local/bin/inayos-media-tray
 Restart=always
 RestartSec=3
 

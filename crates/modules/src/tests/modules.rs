@@ -3985,7 +3985,7 @@ fn installer_mode_enables_the_profile_without_touching_a_running_system() {
         "inayos-plasma-layout.service",
         "inayos-kanata-tray.service",
         "inayos-handy.service",
-        "inayos-pipewire-tray.service",
+        "inayos-media-tray.service",
         "docker.service",
     ] {
         assert!(enabled(&sandbox, ServiceScope::User, unit), "{unit}");

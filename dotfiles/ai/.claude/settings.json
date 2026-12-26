@@ -1,5 +1,6 @@
 {
   "cleanupPeriodDays": 400,
+  "enableArtifact": false,
   "permissions": {
     "defaultMode": "auto"
   },

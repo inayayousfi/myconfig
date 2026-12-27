@@ -50,6 +50,7 @@ mod kwin_rule;
 mod login_shell;
 mod look_and_feel;
 mod machine_path_entry;
+mod pacman_repository;
 mod plasma_panels;
 pub(crate) mod registry_value;
 mod rustup_default;
@@ -148,6 +149,10 @@ pub enum Setting {
     KwinRule {
         name: String,
     },
+    /// A repository of Arch's mirrors that `/etc/pacman.conf` reads, which only exists or not.
+    PacmanRepository {
+        name: String,
+    },
 }
 
 /// The editor of a recorded extension that names none.
@@ -235,6 +240,9 @@ impl Setting {
                 Box::new(controlled_folder_access_app::ControlledFolderAccessApp { path })
             }
             Self::KwinRule { name } => Box::new(kwin_rule::KwinRule { name }),
+            Self::PacmanRepository { name } => {
+                Box::new(pacman_repository::PacmanRepository { name })
+            }
         }
     }
 

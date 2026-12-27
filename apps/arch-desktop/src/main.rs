@@ -52,6 +52,8 @@ static MODULES: &[&dyn Module] = &[
     &AndroidPhone,
     &Helium,
     &Math,
+    // After drivers, whose Vulkan driver Steam needs: pacman would pick any other one.
+    &Games,
     &Refind,
     &SecureBoot,
     &Bootvine,
@@ -202,6 +204,7 @@ mod tests {
             "appimage",
             "helium",
             "math",
+            "games",
             "bootvine",
             "snapshots",
             "encryption",

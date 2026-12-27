@@ -14,7 +14,7 @@
 use xshell::cmd;
 
 use crate::{
-    Context, Footprint, Module, ModuleResult, Need, ServiceScope, context::named_spec,
+    Context, Footprint, Module, ModuleResult, Need, ServiceScope, Setting, context::named_spec,
     support::read_system_file,
 };
 
@@ -34,6 +34,18 @@ const FIRMWARE: &str = "usr/lib/firmware/";
 /// The compressed forms of a firmware file that packages ship and the kernel reads.
 const COMPRESSIONS: [&str; 3] = ["", ".zst", ".xz"];
 const BLUETOOTH_SERVICE: &str = "bluetooth.service";
+/// The first PCI device id of the NVIDIA cards that the current driver supports, those of the
+/// Turing generation and later. NVIDIA's list of supported chips keeps every older card below it.
+const FIRST_SUPPORTED_NVIDIA: u16 = 0x1e00;
+/// The Vulkan drivers that draw with the processor.
+const SOFTWARE_VULKAN: [&str; 2] = ["vulkan-swrast", "lib32-vulkan-swrast"];
+
+/// The repository of the 32-bit graphics drivers, which 32-bit games load.
+pub(crate) fn multilib() -> Setting {
+    Setting::PacmanRepository {
+        name: "multilib".to_owned(),
+    }
+}
 
 /// What the kernel and the hardware show, from which the needed packages follow.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -42,6 +54,9 @@ pub(crate) struct Machine {
     pub cpu_vendor: String,
     /// The drivers bound to a PCI device, such as `amdgpu`.
     pub pci_drivers: Vec<String>,
+    /// The PCI device ids of the NVIDIA graphics cards, read from the hardware because the
+    /// driver bound to them may be missing or the wrong one.
+    pub nvidia_cards: Vec<u16>,
     pub bluetooth: bool,
     pub battery: bool,
     /// Whether the firmware lists updatable parts in its EFI System Resource Table, which
@@ -114,6 +129,15 @@ pub(crate) fn missing_firmware(log: &str) -> Vec<String> {
     names
 }
 
+/// The device id of an NVIDIA graphics card from its PCI `modalias`, such as
+/// `pci:v000010DEd00002684sv0000...bc03sc00i00`, whose class `bc03` is a display controller.
+fn nvidia_card(modalias: &str) -> Option<u16> {
+    let device = modalias.trim().strip_prefix("pci:v000010DEd")?.get(..8)?;
+    modalias
+        .contains("bc03")
+        .then(|| u16::from_str_radix(device.get(4..)?, 16).ok())?
+}
+
 /// The packages that no driver loads, by kind of hardware.
 pub(crate) fn rules(machine: &Machine) -> Vec<(&'static str, String)> {
     let mut packages = Vec::new();
@@ -122,16 +146,33 @@ pub(crate) fn rules(machine: &Machine) -> Vec<(&'static str, String)> {
         "GenuineIntel" => packages.push(("intel-ucode", "Intel processor".to_owned())),
         _ => {}
     }
+    let mut graphics = Vec::new();
     for driver in &machine.pci_drivers {
         let vulkan: &[&'static str] = match driver.as_str() {
-            "amdgpu" => &["vulkan-radeon"],
-            "i915" | "xe" => &["vulkan-intel", "intel-media-driver"],
+            "amdgpu" => &["vulkan-radeon", "lib32-vulkan-radeon"],
+            "i915" | "xe" => &["vulkan-intel", "lib32-vulkan-intel", "intel-media-driver"],
             _ => &[],
         };
         for package in vulkan {
-            packages.push((*package, format!("graphics driver {driver}")));
+            graphics.push((*package, format!("graphics driver {driver}")));
         }
     }
+    for card in &machine.nvidia_cards {
+        let vulkan: &[&'static str] = if *card >= FIRST_SUPPORTED_NVIDIA {
+            &["nvidia-open", "nvidia-utils", "lib32-nvidia-utils"]
+        } else {
+            &["vulkan-nouveau", "lib32-vulkan-nouveau"]
+        };
+        for package in vulkan {
+            graphics.push((*package, format!("NVIDIA graphics card {card:04x}")));
+        }
+    }
+    if graphics.is_empty() {
+        for package in SOFTWARE_VULKAN {
+            graphics.push((package, "no graphics card with a Vulkan driver".to_owned()));
+        }
+    }
+    packages.append(&mut graphics);
     if machine.bluetooth {
         packages.push(("bluez", "Bluetooth controller".to_owned()));
     }
@@ -174,6 +215,23 @@ fn read_machine(ctx: &Context) -> ModuleResult<Machine> {
     .collect();
     pci_drivers.sort();
     pci_drivers.dedup();
+    let nvidia_cards = found(
+        ctx,
+        "/sys/bus/pci/devices/",
+        &[
+            "-mindepth",
+            "1",
+            "-maxdepth",
+            "1",
+            "-exec",
+            "cat",
+            "{}/modalias",
+            ";",
+        ],
+    )?
+    .iter()
+    .filter_map(|modalias| nvidia_card(modalias))
+    .collect();
     let bluetooth = !found(
         ctx,
         "/sys/class/bluetooth/",
@@ -199,6 +257,7 @@ fn read_machine(ctx: &Context) -> ModuleResult<Machine> {
     Ok(Machine {
         cpu_vendor,
         pci_drivers,
+        nvidia_cards,
         bluetooth,
         battery,
         firmware_updates,
@@ -299,7 +358,10 @@ impl Module for Drivers {
     }
 
     fn footprint(&self, _ctx: &Context) -> Footprint {
-        Footprint::default()
+        Footprint {
+            settings: vec![multilib()],
+            ..Footprint::default()
+        }
     }
 
     fn named_packages(&self, ctx: &Context) -> Vec<String> {
@@ -313,6 +375,11 @@ impl Module for Drivers {
     fn install(&self, ctx: &Context) -> ModuleResult {
         let plan = plan(ctx)?;
         show(ctx, &plan);
+        if multilib().read(ctx)?.is_none() {
+            ctx.add(multilib())?;
+            // pacman knows the packages of a repository only once it read its database.
+            ctx.packages().refresh(ctx)?;
+        }
         ctx.install_named_packages(&plan.names())?;
         if plan.bluetooth {
             ctx.enable_service(BLUETOOTH_SERVICE, ServiceScope::System)?;
@@ -397,6 +464,7 @@ iwlwifi 0000:00:14.3: Direct firmware load for iwlwifi-so-a0-gf-a0-89.ucode fail
             ]
             .map(str::to_owned)
             .to_vec(),
+            nvidia_cards: Vec::new(),
             bluetooth: true,
             battery: true,
             firmware_updates: true,
@@ -407,6 +475,7 @@ iwlwifi 0000:00:14.3: Direct firmware load for iwlwifi-so-a0-gf-a0-89.ucode fail
             [
                 "amd-ucode",
                 "vulkan-radeon",
+                "lib32-vulkan-radeon",
                 "bluez",
                 "power-profiles-daemon",
                 "fwupd"
@@ -415,7 +484,7 @@ iwlwifi 0000:00:14.3: Direct firmware load for iwlwifi-so-a0-gf-a0-89.ucode fail
     }
 
     #[test]
-    fn a_virtual_machine_needs_only_its_microcode() {
+    fn a_machine_without_a_graphics_card_draws_with_its_processor() {
         let machine = Machine {
             cpu_vendor: "GenuineIntel".to_owned(),
             pci_drivers: ["qxl", "virtio-pci", "snd_hda_intel"]
@@ -424,6 +493,51 @@ iwlwifi 0000:00:14.3: Direct firmware load for iwlwifi-so-a0-gf-a0-89.ucode fail
             ..Machine::default()
         };
         let packages: Vec<&str> = rules(&machine).iter().map(|(name, _)| *name).collect();
-        assert_eq!(packages, ["intel-ucode"]);
+        assert_eq!(
+            packages,
+            ["intel-ucode", "vulkan-swrast", "lib32-vulkan-swrast"]
+        );
+    }
+
+    /// A laptop with an AMD processor's graphics and a GeForce RTX 4060, and a desktop with a
+    /// GeForce GTX 1080, which NVIDIA's 620 driver no longer supports. The other function of
+    /// a card is its sound device, whose class is not a display.
+    #[test]
+    fn an_nvidia_card_gets_the_nvidia_driver_only_when_that_driver_supports_it() {
+        let card = |modalias: &str| nvidia_card(modalias);
+        let rtx_4060 = card("pci:v000010DEd000028E0sv000017AAsd00003CF5bc03sc00i00\n").unwrap();
+        let gtx_1080 = card("pci:v000010DEd00001B80sv00001043sd000085AAbc03sc00i00\n").unwrap();
+        assert_eq!(
+            card("pci:v000010DEd000022BEsv000017AAsd00000000bc04sc03i00"),
+            None
+        );
+        assert_eq!(
+            card("pci:v00001002d0000150Esv000017AAsd000038B8bc03sc80i00"),
+            None
+        );
+        let packages = |pci_drivers: &[&str], card: u16| -> Vec<&str> {
+            rules(&Machine {
+                pci_drivers: pci_drivers.iter().map(|name| (*name).to_owned()).collect(),
+                nvidia_cards: vec![card],
+                ..Machine::default()
+            })
+            .iter()
+            .map(|(name, _)| *name)
+            .collect()
+        };
+        assert_eq!(
+            packages(&["amdgpu"], rtx_4060),
+            [
+                "vulkan-radeon",
+                "lib32-vulkan-radeon",
+                "nvidia-open",
+                "nvidia-utils",
+                "lib32-nvidia-utils"
+            ]
+        );
+        assert_eq!(
+            packages(&["nouveau"], gtx_1080),
+            ["vulkan-nouveau", "lib32-vulkan-nouveau"]
+        );
     }
 }

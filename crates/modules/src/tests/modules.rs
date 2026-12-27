@@ -5490,7 +5490,19 @@ fn a_failed_module_is_tried_again_once_per_retry_wait() {
     }
 }
 
-/// An AMD laptop with Wi-Fi, Bluetooth and a battery, whose kernel loaded a MediaTek file of
+/// The repositories of the `pacman.conf` that Arch ships.
+const PACMAN_CONF: &str = "\
+[core]
+Include = /etc/pacman.d/mirrorlist
+
+[extra]
+Include = /etc/pacman.d/mirrorlist
+
+#[multilib]
+#Include = /etc/pacman.d/mirrorlist
+";
+
+/// An AMD laptop with an NVIDIA card, Wi-Fi, Bluetooth and a battery, whose kernel loaded a MediaTek file of
 /// an installed package and an AMD graphics file that this system lacks, and did not find a
 /// file that no package holds. `owners` maps installed files to their package for
 /// `pacman -Qqo`, and `repository-files` maps the repositories' files for `pacman -Fq`.
@@ -5501,6 +5513,8 @@ fn drivers_system(sandbox: &Sandbox) {
         "proc",
         "sys/bus/pci/drivers/amdgpu",
         "sys/bus/pci/drivers/mt7925e",
+        "sys/bus/pci/devices/0000:01:00.0",
+        "etc",
         "sys/class/bluetooth/hci0",
         "sys/class/power_supply/BAT0",
         "sys/class/power_supply/AC",
@@ -5510,6 +5524,12 @@ fn drivers_system(sandbox: &Sandbox) {
     fs::write(root.join("proc/cpuinfo"), "vendor_id\t: AuthenticAMD\n").unwrap();
     fs::write(root.join("sys/bus/pci/drivers/amdgpu/0000:04:00.0"), "").unwrap();
     fs::write(root.join("sys/bus/pci/drivers/mt7925e/0000:03:00.0"), "").unwrap();
+    fs::write(
+        root.join("sys/bus/pci/devices/0000:01:00.0/modalias"),
+        "pci:v000010DEd000028E0sv000017AAsd00003CF5bc03sc00i00\n",
+    )
+    .unwrap();
+    fs::write(root.join("etc/pacman.conf"), PACMAN_CONF).unwrap();
     fs::write(root.join("sys/class/power_supply/BAT0/type"), "Battery\n").unwrap();
     fs::write(root.join("sys/class/power_supply/AC/type"), "Mains\n").unwrap();
     fs::write(
@@ -5547,10 +5567,13 @@ case "$1" in
             [ "$path" = "$2" ] && [ -e "$root/installed/$package" ] && { echo "$package"; exit 0; }
         done < "$root/owners"; exit 1 ;;
     -Fy) ;;
+    -Syu) if grep -q '^\[multilib\]' "$root/system/etc/pacman.conf"; then : > "$root/multilib-read"; fi ;;
     -Fq) while read -r path package; do
             [ "$path" = "$2" ] && { echo "$package"; exit 0; }
         done < "$root/repository-files"; exit 1 ;;
-    -S) shift; for name in "$@"; do case "$name" in -*) ;; *) : > "$root/installed/$name" ;; esac; done ;;
+    -S) shift; for name in "$@"; do case "$name" in -*) ;;
+            lib32-*) [ -e "$root/multilib-read" ] || exit 1; : > "$root/installed/$name" ;;
+            *) : > "$root/installed/$name" ;; esac; done ;;
     -Rs) shift; for name in "$@"; do case "$name" in -*) ;; *) rm -f "$root/installed/$name" ;; esac; done ;;
 esac"#,
     );
@@ -5569,6 +5592,10 @@ fn drivers_install_the_firmware_the_kernel_loaded_and_the_packages_of_the_hardwa
         "linux-firmware-amdgpu",
         "amd-ucode",
         "vulkan-radeon",
+        "lib32-vulkan-radeon",
+        "nvidia-open",
+        "nvidia-utils",
+        "lib32-nvidia-utils",
         "bluez",
         "power-profiles-daemon",
     ];
@@ -5601,10 +5628,98 @@ fn drivers_install_the_firmware_the_kernel_loaded_and_the_packages_of_the_hardwa
         assert!(!sandbox.installed(package), "{package} is still installed");
     }
     // Remove leaves what was there before the install.
+    assert_eq!(
+        system_file(&sandbox, "/etc/pacman.conf").as_deref(),
+        Some(PACMAN_CONF)
+    );
     assert!(sandbox.installed("linux-firmware-mediatek"));
     assert!(!enabled(
         &sandbox,
         ServiceScope::System,
         "bluetooth.service"
     ));
+}
+
+/// The fake ProtonPlus refuses to work, as the real one does, unless both files by which it
+/// recognizes Steam are there. It cannot show that the real launchers read the settings.
+#[test]
+fn games_share_one_proton_and_keep_the_choices_made_in_the_launchers() {
+    let sandbox = Sandbox::new("games");
+    system(&sandbox);
+    fs::create_dir_all(sandbox.root.join("system/etc")).unwrap();
+    fs::write(sandbox.root.join("system/etc/pacman.conf"), PACMAN_CONF).unwrap();
+    sandbox.fake(
+        "protonplus",
+        r#"printf 'protonplus %s\n' "$*" >> "$INAYOS_TEST_LOG"
+steam="$HOME/.local/share/Steam"
+[ -f "$steam/steamclient.dll" ] && [ -f "$steam/steamclient64.dll" ] || exit 1
+case "$*" in
+    "install steam-system proton-ge latest")
+        mkdir -p "$steam/compatibilitytools.d/Proton-GE Latest"
+        : > "$steam/compatibilitytools.d/Proton-GE Latest/proton" ;;
+    "update steam-system") : > "$steam/compatibilitytools.d/Proton-GE Latest/updated" ;;
+    *) exit 1 ;;
+esac"#,
+    );
+    let modules: [&dyn Module; 1] = [&crate::Games];
+    let io = Answers::new(None);
+    let install = || {
+        sandbox
+            .with(&io, |ctx| runner::install(ctx, &modules, &modules))
+            .unwrap();
+    };
+    install();
+    let steam = sandbox.home.join(".local/share/Steam");
+    let proton = steam.join("compatibilitytools.d/Proton-GE Latest");
+    let marker = steam.join("steamclient.dll");
+    assert!(
+        !marker.exists(),
+        "Steam would find a broken file of its own"
+    );
+    let lutris = sandbox.home.join(".config/lutris/runners/wine.yml");
+    assert_eq!(
+        fs::read_to_string(&lutris).unwrap(),
+        "wine:\n  version: Proton-GE Latest\n"
+    );
+    let heroic = sandbox.home.join(".config/heroic/config.json");
+    let read =
+        || -> serde_json::Value { serde_json::from_slice(&fs::read(&heroic).unwrap()).unwrap() };
+    assert_eq!(
+        read()["defaultSettings"]["wineVersion"]["bin"],
+        proton.join("proton").to_str().unwrap()
+    );
+    assert_eq!(
+        read()["defaultSettings"]["customWinePaths"],
+        serde_json::json!([proton.join("proton")])
+    );
+    assert_eq!(
+        read()["defaultSettings"]["defaultSteamPath"],
+        steam.to_str().unwrap()
+    );
+
+    // Steam started, and the person chose another version in both launchers.
+    fs::write(&marker, "steam").unwrap();
+    fs::write(&lutris, "wine:\n  version: GE-Proton9-27\n").unwrap();
+    let mut chosen = read();
+    chosen["defaultSettings"]["wineVersion"]["name"] = "GE-Proton9-27".into();
+    fs::write(&heroic, chosen.to_string()).unwrap();
+    install();
+    assert_eq!(program_calls(&sandbox, "protonplus install"), 1);
+    assert!(
+        fs::read_to_string(&lutris)
+            .unwrap()
+            .contains("GE-Proton9-27")
+    );
+    assert_eq!(read(), chosen);
+    for (name, result) in sandbox.with(&io, |ctx| runner::verify(ctx, &modules)) {
+        assert!(result.is_ok(), "{name}: {result:?}");
+    }
+
+    sandbox.with(&io, |ctx| {
+        for update in crate::Games.updates(ctx).unwrap() {
+            (update.run)(ctx).unwrap();
+        }
+    });
+    assert!(proton.join("updated").exists());
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "steam");
 }

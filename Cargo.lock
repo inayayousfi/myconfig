@@ -1614,6 +1614,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inayos-multi-boot"
+version = "0.54.0"
+dependencies = [
+ "clap",
+ "iced",
+ "inayos-theme",
+]
+
+[[package]]
 name = "inayos-news-app"
 version = "0.54.0"
 dependencies = [

@@ -14,9 +14,10 @@ Both PKGBUILDs build from the working tree they sit in and download nothing. The
 - `/usr/bin/inayos-guard`, the boot guard (see `docs/boot-guard.md`);
 - `/usr/bin/inayos-news`, the Arch news reader (see `docs/maintenance.md`);
 - `/usr/bin/inayos-battery`, the low battery notifier (see `docs/battery.md`);
+- `/usr/bin/inayos-multi-boot`, the window that restarts into another system (see `docs/multi-boot.md`), with its desktop entry and its polkit action from `packaging/inayos`;
 - `/usr/share/libalpm/hooks/zzz-inayos-guard.hook`, the guard's pacman hook, from `packaging/inayos/zzz-inayos-guard.hook`.
 
-Its `build()` runs `cargo build --release --locked` for `x86_64-unknown-linux-musl` on the four packages, in `CARGO_TARGET_DIR` or the repository's `target` folder. When `INAYOS_BINARY_DIR` names a folder that holds `inayos`, `inayos-guard`, `inayos-news` and `inayos-battery`, it packages those files instead and builds nothing.
+Its `build()` runs `cargo build --release --locked` for `x86_64-unknown-linux-musl` on the first four packages, and for `x86_64-unknown-linux-gnu` on the last one, in `CARGO_TARGET_DIR` or the repository's `target` folder. When `INAYOS_BINARY_DIR` names a folder that holds `inayos`, `inayos-guard`, `inayos-news`, `inayos-battery` and `inayos-multi-boot`, it packages those files instead and builds nothing.
 
 `packaging/inayos-keyring` holds `inayos.gpg`, `inayos-trusted` and `inayos-revoked` in `/usr/share/pacman/keyrings/`, the layout of Arch's own keyring packages, so `pacman-key --populate inayos` adds the key and signs it locally. Its install script runs that command after every install and upgrade when pacman's keyring exists, as `archlinux-keyring` does, so a new key or a revocation reaches every system with the next update.
 

@@ -146,7 +146,8 @@ impl Scenario {
         Ok(guest)
     }
 
-    /// Starts Windows once and checks that the firmware started it from its own entry.
+    /// Starts Windows once, chosen as the window of InayOS Multi-Boot chooses it, and checks
+    /// that the firmware started it from its own entry.
     /// Shrinking NTFS marks the volume for a check, so Windows checks it on this boot and may
     /// restart afterwards. That restart follows the firmware's boot order into InayOS; the
     /// scenario then asks the firmware for Windows again. Ends with a clean Windows shutdown.
@@ -162,8 +163,8 @@ impl Scenario {
                     ))
                 })?
                 .to_owned();
-            println!("vm: starting Windows through BootNext {number} so it checks its disk");
-            inayos.run(&sudo(&format!("efibootmgr --quiet --bootnext {number}")))?;
+            println!("vm: choosing Windows, entry {number}, in Multi-Boot so it checks its disk");
+            inayos.run(&sudo(&format!("inayos-multi-boot choose {number}")))?;
             self.power_off(&inayos, &user_power_off())?;
             self.start(Media::default())?;
             let guest = Guest::new(self.key.clone(), GUEST_USER, SSH_PORT);

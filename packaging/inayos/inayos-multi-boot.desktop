@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=InayOS Multi-Boot
+Comment=Restart into Windows or another system
+Comment[fr]=Redémarrer dans Windows ou un autre système
+Exec=inayos-multi-boot
+Icon=system-reboot
+Categories=System;
+Keywords=windows;boot;restart;reboot;dual boot;redémarrer;

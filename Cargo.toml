@@ -8,6 +8,7 @@ members = [
   "apps/guard",
   "apps/news",
   "apps/battery",
+  "apps/multi-boot",
   "crates/package-catalog",
   "crates/utils",
   "crates/modules",

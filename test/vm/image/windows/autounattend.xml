@@ -6,8 +6,7 @@
   selects the edition and leaves Windows unactivated.
 
   The disk is GPT: a 300 MB EFI system partition, the Microsoft reserved partition, and NTFS C:
-  over the rest. The EFI partition is larger than Windows' 100 MB default, so the InayOS
-  installer finds room on it for rEFInd, its drivers and its theme beside Windows' boot files.
+  over the rest. InayOS makes an EFI partition of its own beside it.
 
   The firmware variable store has no Secure Boot keys, so Setup's check for Secure Boot is
   turned off through LabConfig. Device encryption stays off through PreventDeviceEncryption,

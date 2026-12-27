@@ -28,7 +28,7 @@ fn system(sandbox: &Sandbox) {
             r#"printf 'sudo %s\n' "$*" >> "$INAYOS_TEST_LOG"
 for argument in "$@"; do
     case "$argument" in
-        /etc/* | /usr/* | /boot/* | /efi/* | /var/* | /sys/* | /home/* | /proc/*) set -- "$@" "$INAYOS_TEST_ROOT/system$argument" ;;
+        /etc/* | /usr/* | /boot/* | /efi | /efi/* | /var/* | /sys/* | /home/* | /proc/* | /dev/disk/*) set -- "$@" "$INAYOS_TEST_ROOT/system$argument" ;;
         *) set -- "$@" "$argument" ;;
     esac
     shift
@@ -183,10 +183,7 @@ const MKINITCPIO: &str = "# vim:set ft=sh
 MODULES=()
 HOOKS=(base systemd autodetect microcode kms modconf block keyboard sd-vconsole filesystems fsck)
 ";
-const REFIND_LINUX: &str = r#""Boot with standard options"    "rw root=UUID=31f4 resume=UUID=31f4 resume_offset=244412416 efi_pstore.pstore_disable=0"
-"Boot to single-user mode"    "rw root=UUID=31f4 resume=UUID=31f4 resume_offset=244412416" single
-"Boot with minimal options"   "ro root=/dev/nvme0n1p2 resume=UUID=31f4 resume_offset=244412416"
-"#;
+const CMDLINE: &str = "root=UUID=31f4 rw rootflags=subvol=/@\n";
 
 #[test]
 fn packages_are_uninstalled_only_when_installed() {
@@ -1065,55 +1062,6 @@ fn the_gtk_cursor_size_changes_without_touching_other_settings() {
 }
 
 #[test]
-fn the_refind_banner_is_lilac_with_a_pink_line_at_full_hd() {
-    let sandbox = Sandbox::new("refind-images");
-    let output = sandbox.root.join("theme");
-    fs::create_dir_all(&output).unwrap();
-    sandbox.with(&Answers::new(None), |ctx| {
-        crate::refind::generate_images(ctx, &output).unwrap()
-    });
-    let tool = if Path::new("/usr/bin/magick").exists() {
-        "magick"
-    } else {
-        "convert"
-    };
-    let info = std::process::Command::new(tool)
-        .arg(output.join("banner.png"))
-        .args([
-            "-format",
-            "%wx%h|%[pixel:p{0,0}]|%[pixel:p{0,1079}]",
-            "info:",
-        ])
-        .output()
-        .unwrap();
-    assert_eq!(
-        String::from_utf8_lossy(&info.stdout),
-        "1920x1080|srgb(36,28,51)|srgb(255,78,173)"
-    );
-    for name in ["selection_big.png", "selection_small.png"] {
-        assert!(
-            fs::metadata(output.join(name)).unwrap().len() > 0,
-            "{name} is empty"
-        );
-    }
-
-    // A later install writes the same bytes, even a second later.
-    let again = sandbox.root.join("theme-again");
-    fs::create_dir_all(&again).unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    sandbox.with(&Answers::new(None), |ctx| {
-        crate::refind::generate_images(ctx, &again).unwrap()
-    });
-    for name in ["banner.png", "selection_big.png", "selection_small.png"] {
-        assert_eq!(
-            fs::read(output.join(name)).unwrap(),
-            fs::read(again.join(name)).unwrap(),
-            "{name} changed between two runs"
-        );
-    }
-}
-
-#[test]
 fn kde_keys_in_this_module_are_the_approved_values() {
     // These values come from the approved desktop design; changing one changes the desktop.
     let sandbox = Sandbox::new("kde-keys");
@@ -1908,7 +1856,8 @@ fn bootvine_boot(sandbox: &Sandbox) {
     fs::write(etc.join("mkinitcpio.conf"), MKINITCPIO).unwrap();
     let boot = sandbox.root.join("system/boot");
     fs::create_dir_all(&boot).unwrap();
-    fs::write(boot.join("refind_linux.conf"), REFIND_LINUX).unwrap();
+    fs::create_dir_all(etc.join("kernel")).unwrap();
+    fs::write(etc.join("kernel/cmdline"), CMDLINE).unwrap();
     sandbox.fake(
         "mkinitcpio",
         r#"printf 'mkinitcpio %s\n' "$*" >> "$INAYOS_TEST_LOG""#,
@@ -1916,7 +1865,7 @@ fn bootvine_boot(sandbox: &Sandbox) {
 }
 
 #[test]
-fn bootvine_installs_its_package_then_joins_the_initramfs_and_the_first_boot_entry() {
+fn bootvine_installs_its_package_then_joins_the_initramfs_and_the_kernel_options() {
     let sandbox = Sandbox::new("bootvine");
     bootvine_boot(&sandbox);
     let io = Answers::new(None);
@@ -1954,22 +1903,8 @@ fn bootvine_installs_its_package_then_joins_the_initramfs_and_the_first_boot_ent
                   vt.default_grn=21,107,230,227,200,78,227,232,106,154,242,240,222,133,241,246 \
                   vt.default_blu=40,139,200,154,240,173,239,248,146,176,222,196,250,200,247,254";
     assert_eq!(
-        system_file(&sandbox, "/boot/refind_linux.conf").unwrap(),
-        REFIND_LINUX
-            .replacen("\"rw root", "\"quiet rw root", 1)
-            .replace(
-                "efi_pstore.pstore_disable=0\"",
-                &format!("efi_pstore.pstore_disable=0 {colors}\"")
-            )
-            .replace(
-                "resume_offset=244412416\" single",
-                &format!("resume_offset=244412416 {colors}\" single")
-            )
-            .replace(
-                "resume=UUID=31f4 resume_offset=244412416\"\n",
-                &format!("resume=UUID=31f4 resume_offset=244412416 {colors}\"\n")
-            ),
-        "every entry did not get the Black & Pink console colors"
+        system_file(&sandbox, "/etc/kernel/cmdline").unwrap(),
+        format!("{} quiet {colors}\n", CMDLINE.trim_end())
     );
     assert_eq!(
         system_file(&sandbox, "/etc/bootvine.toml").unwrap(),
@@ -2043,20 +1978,12 @@ fn bootvine_needs_the_systemd_hook() {
     assert_eq!(sandbox.calls("bootvine"), 0, "bootvine was installed");
 }
 
-/// The new system an installer-mode run builds, before rEFInd: the EFI system partition
-/// mounted at `/efi`, `/boot` inside the Btrfs root subvolume, and the firmware's boot
-/// entries reachable. `findmnt` answers from `mounts/` and `fstab-root`, and gives the
-/// partition GUID of the EFI system partition, `efibootmgr`
-/// keeps the entries in `nvram`, and `refind-install` copies what the real one copies for
-/// a Btrfs `/boot` and adds its entry unless the firmware has it.
-fn unbooted_disk(sandbox: &Sandbox) {
-    bootvine_boot(sandbox);
-    fs::remove_file(sandbox.root.join("system/boot/refind_linux.conf")).unwrap();
+/// The EFI system partition mounted at `/efi`, and the firmware's boot entries reachable.
+/// `findmnt` answers from `mounts/` and `fstab-root`.
+fn efi_partition(sandbox: &Sandbox) {
     let mounts = sandbox.root.join("mounts");
-    fs::create_dir_all(&mounts).unwrap();
-    fs::write(mounts.join("efi"), "vfat").unwrap();
-    fs::write(mounts.join("boot"), "btrfs").unwrap();
     fs::create_dir_all(mounts.join("sys/firmware/efi")).unwrap();
+    fs::write(mounts.join("efi"), "vfat").unwrap();
     fs::write(mounts.join("sys/firmware/efi/efivars"), "efivarfs").unwrap();
     fs::create_dir_all(sandbox.root.join("system/efi")).unwrap();
     fs::write(
@@ -2064,101 +1991,113 @@ fn unbooted_disk(sandbox: &Sandbox) {
         "UUID=5e2a btrfs rw,relatime,compress=zstd:3,ssd,subvolid=256,subvol=/@\n",
     )
     .unwrap();
-    fs::write(
-        sandbox.root.join("nvram"),
-        "Boot0001* Windows Boot Manager\tHD(1,GPT)\n",
-    )
-    .unwrap();
     sandbox.fake(
         "findmnt",
-        r#"printf 'findmnt %s\n' "$*" >> "$INAYOS_TEST_LOG"
-case " $* " in
+        r#"case " $* " in
     *" --fstab "*) cat "$INAYOS_TEST_ROOT/fstab-root" ;;
-    *" --output PARTUUID --mountpoint /efi "*) printf '2f5a0c1e-0000-4000-8000-000000000001\n' ;;
+    *" --output SOURCE --mountpoint /efi "*) printf '/dev/nvme0n1p1\n' ;;
     *" --mountpoint "*) for mount; do :; done; cat "$INAYOS_TEST_ROOT/mounts/${mount#/}" 2>/dev/null ;;
-    *" --target /boot "*) cat "$INAYOS_TEST_ROOT/mounts/boot" ;;
     *) exit 1 ;;
 esac"#,
     );
+    sandbox.fake("lsblk", "printf 'nvme0n1 1\\n'");
+    sandbox.fake("blkid", "printf '77AA\\n'");
+    let partitions = sandbox.root.join("system/dev/disk/by-partuuid");
+    fs::create_dir_all(&partitions).unwrap();
+    for guid in ["77aa", "2f5a", "0d15"] {
+        fs::write(partitions.join(guid), "").unwrap();
+    }
+}
+
+/// The new system an installer-mode run builds, before its boot loader: `efibootmgr` keeps
+/// the firmware's entries in `nvram`, and `mkinitcpio` builds an image that lists the unit
+/// of each hook its drop-ins name.
+fn unbooted_disk(sandbox: &Sandbox) {
+    bootvine_boot(sandbox);
+    efi_partition(sandbox);
+    let root = sandbox.root.join("system");
+    fs::remove_file(root.join("etc/kernel/cmdline")).unwrap();
+    fs::write(root.join("boot/initramfs-linux.img"), "").unwrap();
+    fs::create_dir_all(root.join("usr/lib/systemd/boot/efi")).unwrap();
+    fs::write(
+        root.join("usr/lib/systemd/boot/efi/systemd-bootx64.efi"),
+        "MZ systemd-boot",
+    )
+    .unwrap();
+    fs::write(sandbox.root.join("nvram"), WINDOWS_ENTRY).unwrap();
+    sandbox.fake(
+        "mkinitcpio",
+        r#"printf 'mkinitcpio %s\n' "$*" >> "$INAYOS_TEST_LOG"
+if [ -e "$INAYOS_TEST_ROOT/system/etc/mkinitcpio.conf.d/inayos-restart.conf" ]; then
+    echo usr/lib/systemd/system/inayos-restart-failed-start.service
+fi > "$INAYOS_TEST_ROOT/system/boot/initramfs-linux.img""#,
+    );
+    sandbox.fake("lsinitcpio", r#"cat "$1""#);
     sandbox.fake(
         "efibootmgr",
         r#"printf 'efibootmgr %s\n' "$*" >> "$INAYOS_TEST_LOG"
 nvram="$INAYOS_TEST_ROOT/nvram"
 case "$*" in
-    "" | -v) printf 'BootOrder: 0001\n'; cat "$nvram" ;;
+    "") printf 'BootOrder: 0001\n'; cat "$nvram" ;;
+    *--create*) for loader; do :; done
+        number=3; while grep -q "^Boot000$number" "$nvram"; do number=$((number + 1)); done
+        printf 'Boot000%s* InayOS\tHD(1,GPT,77aa,0x800,0x200000)/%s\n' "$number" "$loader" >> "$nvram" ;;
     *--delete-bootnum*) grep -v "^Boot$3" "$nvram" > "$nvram.new"; mv "$nvram.new" "$nvram" ;;
 esac"#,
     );
-    sandbox.fake(
-        "refind-install",
-        r#"printf 'refind-install %s\n' "$*" >> "$INAYOS_TEST_LOG"
-refind="$INAYOS_TEST_ROOT/system/efi/EFI/refind"
-mkdir -p "$refind/drivers_x64" "$INAYOS_TEST_ROOT/system/efi/EFI/tools"
-: > "$refind/refind_x64.efi"; : > "$refind/drivers_x64/btrfs_x64.efi"
-printf 'timeout 20\n' > "$refind/refind.conf"
-grep -q 'rEFInd Boot Manager' "$INAYOS_TEST_ROOT/nvram" ||
-    printf 'Boot0003* rEFInd Boot Manager\tHD(1,GPT)/\\EFI\\refind\\refind_x64.efi\n' >> "$INAYOS_TEST_ROOT/nvram""#,
-    );
 }
 
-const BOOT_MODULES: [&dyn Module; 2] = [&crate::Refind, &crate::Bootvine];
+const WINDOWS_ENTRY: &str = "Boot0001* Windows Boot Manager\tHD(1,GPT,2f5a,0x800,0x32000)/\\EFI\\Microsoft\\Boot\\bootmgfw.efi\n";
+const BOOT_MODULES: [&dyn Module; 2] = [&crate::BootLoader, &crate::Bootvine];
+
+fn install_new_system(
+    sandbox: &Sandbox,
+    modules: &[&dyn Module],
+) -> Result<(), runner::InstallError> {
+    sandbox.with_mode(&Answers::new(None), RunMode::Installer, |ctx| {
+        runner::install(ctx, modules, modules)
+    })
+}
 
 #[test]
-fn installer_mode_installs_refind_with_entries_for_the_new_root_and_bootvine_joins_them() {
-    let sandbox = Sandbox::new("refind-installer");
+fn a_new_system_starts_through_systemd_boot_and_takes_only_its_own_part_back_out() {
+    let sandbox = Sandbox::new("boot-loader");
     unbooted_disk(&sandbox);
     let io = Answers::new(None);
-    for _ in 0..2 {
-        sandbox
-            .with_mode(&io, RunMode::Installer, |ctx| {
-                runner::install(ctx, &BOOT_MODULES, &BOOT_MODULES)
-            })
-            .unwrap();
-    }
-    assert!(sandbox.installed("refind"));
-    let calls = fs::read_to_string(sandbox.root.join("calls")).unwrap();
-    let written = calls
-        .lines()
-        .position(|line| line.contains(" install -m") && line.ends_with("refind_linux.conf"))
-        .unwrap();
-    let installed = calls
-        .lines()
-        .position(|line| line == "refind-install --yes")
-        .unwrap();
-    assert!(
-        written < installed,
-        "refind-install ran before the entries existed, so it would copy the installer's own kernel options"
-    );
-    let root = "root=UUID=5e2a rw rootflags=subvol=/@";
-    let config = system_file(&sandbox, "/boot/refind_linux.conf").unwrap();
-    let entries: Vec<&str> = config.lines().collect();
-    assert_eq!(entries.len(), 2);
-    assert!(
-        entries[0].contains(&format!("\"quiet {root} vt.default_red=")),
-        "{config}"
-    );
-    assert!(
-        entries[1].contains(&format!("\"{root} single vt.default_red=")),
-        "{config}"
-    );
-    assert!(
-        system_file(&sandbox, "/efi/EFI/refind/refind.conf")
-            .unwrap()
-            .ends_with(INAYOS_REFIND_BLOCK)
-    );
-    // The block's include of the boot guard's file never points at a missing file.
-    assert!(
-        system_file(&sandbox, "/efi/EFI/refind/inayos-guard.conf")
-            .unwrap()
-            .starts_with('#')
+    install_new_system(&sandbox, &BOOT_MODULES).unwrap();
+    let nvram = || fs::read_to_string(sandbox.root.join("nvram")).unwrap();
+    assert_eq!(
+        nvram(),
+        format!(
+            "{WINDOWS_ENTRY}Boot0003* InayOS\tHD(1,GPT,77aa,0x800,0x200000)/\\EFI\\systemd\\systemd-bootx64.efi\n"
+        )
     );
     assert_eq!(
-        fs::read_to_string(sandbox.root.join("nvram"))
-            .unwrap()
-            .matches("rEFInd Boot Manager")
-            .count(),
-        1
+        system_file(&sandbox, "/efi/EFI/systemd/systemd-bootx64.efi").as_deref(),
+        Some("MZ systemd-boot")
     );
+    // systemd-boot would start a `default` entry even once its tries are used up.
+    let config = system_file(&sandbox, "/efi/loader/loader.conf").unwrap();
+    assert!(config.contains("timeout 0\n") && !config.contains("\ndefault "));
+    let cmdline = system_file(&sandbox, "/etc/kernel/cmdline").unwrap();
+    assert!(
+        cmdline.starts_with("root=UUID=5e2a rw rootflags=subvol=/@ panic=15 systemd.crash_action=reboot quiet vt.default_red="),
+        "{cmdline}"
+    );
+
+    // A second run changes nothing, and the signature that sbctl put on the loader stays.
+    let loader = sandbox
+        .root
+        .join("system/efi/EFI/systemd/systemd-bootx64.efi");
+    fs::write(&loader, "MZ systemd-boot signed").unwrap();
+    let rebuilds = sandbox.calls("sudo mkinitcpio -P");
+    install_new_system(&sandbox, &BOOT_MODULES).unwrap();
+    assert_eq!(
+        fs::read_to_string(&loader).unwrap(),
+        "MZ systemd-boot signed"
+    );
+    assert_eq!(sandbox.calls("sudo mkinitcpio -P"), rebuilds);
+    assert_eq!(nvram().matches("InayOS").count(), 1);
     let results = sandbox.with_mode(&io, RunMode::Installer, |ctx| {
         runner::verify(ctx, &BOOT_MODULES)
     });
@@ -2166,227 +2105,291 @@ fn installer_mode_installs_refind_with_entries_for_the_new_root_and_bootvine_joi
         assert!(result.is_ok(), "{name}: {result:?}");
     }
 
-    // The firmware still lists Windows, but its files are gone, and the fallback loader
-    // is a copy of rEFInd, so rEFInd is the only boot manager left.
-    let efi = sandbox.root.join("system/efi/EFI");
-    fs::create_dir_all(efi.join("BOOT")).unwrap();
-    fs::write(efi.join("BOOT/BOOTX64.EFI"), "rEFInd").unwrap();
-    fs::write(efi.join("BOOT/refind.conf"), "").unwrap();
+    // Without another system to start, remove leaves the machine as it is. The firmware
+    // keeps the entry of a Windows whose partition was erased.
+    let windows = sandbox.root.join("system/dev/disk/by-partuuid/2f5a");
+    fs::remove_file(&windows).unwrap();
     let error = sandbox
         .with(&io, |ctx| {
-            runner::remove(ctx, &BOOT_MODULES, &[&crate::Refind], false)
+            runner::remove(ctx, &BOOT_MODULES, &[&crate::BootLoader], false)
         })
         .unwrap_err();
-    assert!(error.to_string().contains("no boot manager"), "{error}");
-    assert!(sandbox.installed("refind"));
-    assert!(efi.join("refind/refind_x64.efi").exists());
-    assert!(
-        fs::read_to_string(sandbox.root.join("nvram"))
-            .unwrap()
-            .contains("rEFInd Boot Manager")
-    );
-    fs::remove_dir_all(efi.join("BOOT")).unwrap();
+    assert!(error.to_string().contains("nothing to start"), "{error}");
+    assert!(loader.exists());
 
-    // With Windows Boot Manager back on the partition, remove takes out only rEFInd.
-    fs::create_dir_all(efi.join("Microsoft/Boot")).unwrap();
-    fs::write(efi.join("Microsoft/Boot/bootmgfw.efi"), "Windows").unwrap();
-    fs::write(
-        sandbox.root.join("nvram"),
-        fs::read_to_string(sandbox.root.join("nvram"))
-            .unwrap()
-            .replace(
-                "Windows Boot Manager\tHD(1,GPT)",
-                "Windows Boot Manager\tHD(1,GPT)/\\EFI\\Microsoft\\Boot\\bootmgfw.efi",
-            ),
-    )
-    .unwrap();
+    fs::write(&windows, "").unwrap();
     sandbox
         .with(&io, |ctx| {
             runner::remove(ctx, &BOOT_MODULES, &BOOT_MODULES, false)
         })
         .unwrap();
-    assert_eq!(
-        fs::read_to_string(sandbox.root.join("nvram")).unwrap(),
-        "Boot0001* Windows Boot Manager\tHD(1,GPT)/\\EFI\\Microsoft\\Boot\\bootmgfw.efi\n",
-        "remove did not take out only rEFInd's firmware entry"
-    );
-    assert!(
-        efi.join("Microsoft/Boot/bootmgfw.efi").exists(),
-        "remove deleted Windows Boot Manager"
-    );
-    for path in [
-        "/efi/EFI/refind",
-        "/efi/EFI/tools",
-        "/boot/refind_linux.conf",
-    ] {
-        assert_eq!(
-            fs::symlink_metadata(
-                sandbox
-                    .root
-                    .join("system")
-                    .join(path.trim_start_matches('/'))
-            )
-            .ok()
-            .map(|_| path),
-            None
-        );
-    }
-    assert!(!sandbox.installed("refind"));
+    assert_eq!(nvram(), WINDOWS_ENTRY);
+    assert!(!loader.exists());
+    assert_eq!(system_file(&sandbox, "/efi/loader/loader.conf"), None);
 }
 
+/// The firmware keeps its entries when a disk is erased or a system installed again.
 #[test]
-fn refind_shows_windows_only_through_its_firmware_boot_entry() {
-    let sandbox = Sandbox::new("refind-beside-windows");
+fn a_new_system_replaces_the_firmware_entries_of_the_inayos_it_erased() {
+    let sandbox = Sandbox::new("boot-loader-again");
     unbooted_disk(&sandbox);
-    let efi = sandbox.root.join("system/efi/EFI");
-    fs::create_dir_all(efi.join("Microsoft/Boot")).unwrap();
-    fs::write(efi.join("Microsoft/Boot/bootmgfw.efi"), "Windows").unwrap();
-    fs::create_dir_all(efi.join("BOOT")).unwrap();
-    fs::write(efi.join("BOOT/BOOTX64.EFI"), "Windows").unwrap();
-    let io = Answers::new(None);
-    sandbox
-        .with_mode(&io, RunMode::Installer, |ctx| {
-            runner::install(ctx, &[&crate::Refind], &[&crate::Refind])
-        })
-        .unwrap();
-    let managed = system_file(&sandbox, "/efi/EFI/refind/managed.conf").unwrap();
-    assert!(
-        managed.starts_with(
-            std::str::from_utf8(embedded_dotfiles::REFIND_ASSETS.refind.global_conf.content)
-                .unwrap()
-                .trim_end()
-        )
-    );
-    assert!(
-        managed.ends_with(
-            "scanfor internal,external,optical,manual\n\
-             dont_scan_files +,EFI/Microsoft/Boot/bootmgfw.efi,2f5a0c1e-0000-4000-8000-000000000001:EFI/BOOT/bootx64.efi\n\
-             \n\
-             menuentry \"Windows\" {\n    icon EFI/refind/icons/os_win.png\n    firmware_bootnum 0001\n}\n"
-        ),
-        "{managed}"
-    );
-    let results = sandbox.with_mode(&io, RunMode::Installer, |ctx| {
-        runner::verify(ctx, &[&crate::Refind])
-    });
-    for (name, result) in results {
-        assert!(result.is_ok(), "{name}: {result:?}");
-    }
-
-    // Windows gave its boot manager another firmware entry, so the stanza is stale.
+    let other_disk =
+        "Boot0007* InayOS\tHD(1,GPT,0d15,0x800,0x200000)/\\EFI\\systemd\\systemd-bootx64.efi\n";
     fs::write(
         sandbox.root.join("nvram"),
-        fs::read_to_string(sandbox.root.join("nvram"))
-            .unwrap()
-            .replace("Boot0001* Windows", "Boot0005* Windows"),
+        format!(
+            "{WINDOWS_ENTRY}\
+             Boot0005* InayOS\tHD(1,GPT,dead,0x800,0x200000)/\\EFI\\systemd\\systemd-bootx64.efi\n\
+             Boot0006* InayOS\tHD(1,GPT,77aa,0x800,0x200000)/\\EFI\\cachyos-eac\\systemd-bootx64.efi\n\
+             {other_disk}"
+        ),
     )
     .unwrap();
-    let results = sandbox.with_mode(&io, RunMode::Installer, |ctx| {
-        runner::verify(ctx, &[&crate::Refind])
-    });
-    assert!(
-        results.iter().any(|(_, result)| result
-            .as_ref()
-            .is_err_and(|error| error.to_string().contains("managed settings"))),
-        "{results:?}"
+    install_new_system(&sandbox, &[&crate::BootLoader]).unwrap();
+    assert_eq!(
+        fs::read_to_string(sandbox.root.join("nvram")).unwrap(),
+        format!(
+            "{WINDOWS_ENTRY}{other_disk}\
+             Boot0003* InayOS\tHD(1,GPT,77aa,0x800,0x200000)/\\EFI\\systemd\\systemd-bootx64.efi\n"
+        )
     );
 }
 
 #[test]
-fn installer_mode_changes_nothing_when_refind_could_not_boot_the_new_system() {
+fn a_system_that_could_not_start_gets_no_boot_loader() {
     for (name, break_disk, reason) in [
         (
             "no-esp",
             (|root: &Path| fs::remove_file(root.join("mounts/efi")).unwrap()) as fn(&Path),
-            "no EFI system partition",
+            "an EFI system partition mounted at /efi was not found",
         ),
         (
             "no-efivars",
             |root: &Path| fs::remove_file(root.join("mounts/sys/firmware/efi/efivars")).unwrap(),
             "efivarfs is not mounted",
         ),
-        (
-            "device-root",
-            |root: &Path| {
-                fs::write(root.join("fstab-root"), "/dev/vda2 btrfs rw,subvol=/@\n").unwrap()
-            },
-            "not a UUID",
-        ),
     ] {
-        let sandbox = Sandbox::new(&format!("refind-installer-{name}"));
+        let sandbox = Sandbox::new(&format!("boot-loader-{name}"));
         unbooted_disk(&sandbox);
         break_disk(&sandbox.root);
-        let io = Answers::new(None);
-        let error = sandbox
-            .with_mode(&io, RunMode::Installer, |ctx| {
-                runner::install(ctx, &[&crate::Refind], &[&crate::Refind])
-            })
-            .unwrap_err();
+        let error = install_new_system(&sandbox, &[&crate::BootLoader]).unwrap_err();
         assert!(error.to_string().contains(reason), "{name}: {error}");
-        assert!(!sandbox.installed("refind"), "{name}");
-        assert_eq!(sandbox.calls("refind-install"), 0, "{name}");
         assert_eq!(
-            system_file(&sandbox, "/boot/refind_linux.conf"),
+            system_file(&sandbox, "/efi/loader/loader.conf"),
             None,
             "{name}"
         );
     }
+
+    // A device name can name another disk later.
+    let sandbox = Sandbox::new("boot-loader-device-root");
+    unbooted_disk(&sandbox);
+    fs::write(
+        sandbox.root.join("fstab-root"),
+        "/dev/vda2 btrfs rw,subvol=/@\n",
+    )
+    .unwrap();
+    let error = install_new_system(&sandbox, &[&crate::BootLoader]).unwrap_err();
+    assert!(error.to_string().contains("not a UUID"), "{error}");
+    assert_eq!(system_file(&sandbox, "/etc/kernel/cmdline"), None);
 }
 
 #[test]
-fn installer_mode_bootvine_fails_without_the_boot_entries_and_a_running_system_skips_them() {
-    let sandbox = Sandbox::new("bootvine-no-entries");
-    bootvine_boot(&sandbox);
-    fs::remove_file(sandbox.root.join("system/boot/refind_linux.conf")).unwrap();
-    let io = Answers::new(None);
-    let error = sandbox
-        .with_mode(&io, RunMode::Installer, |ctx| {
-            runner::install(ctx, &[&crate::Bootvine], &[&crate::Bootvine])
-        })
-        .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("/boot/refind_linux.conf was not found"),
-        "{error}"
-    );
-
-    let sandbox = Sandbox::new("bootvine-live-no-entries");
-    bootvine_boot(&sandbox);
-    fs::remove_file(sandbox.root.join("system/boot/refind_linux.conf")).unwrap();
-    sandbox
-        .with(&io, |ctx| {
-            runner::install(ctx, &[&crate::Bootvine], &[&crate::Bootvine])
-        })
-        .unwrap();
-    let results = sandbox.with(&io, |ctx| runner::verify(ctx, &[&crate::Bootvine]));
-    for (name, result) in results {
-        assert!(result.is_ok(), "{name}: {result:?}");
-    }
-    assert!(io.notes.borrow().iter().any(|note| {
-        note.contains("Skipping the kernel options because /boot/refind_linux.conf was not found")
-    }));
-}
-
-#[test]
-fn a_running_system_without_refind_gets_no_boot_manager_and_no_theme() {
-    let sandbox = Sandbox::new("refind-live-absent");
+fn a_running_system_keeps_the_boot_manager_it_has() {
+    let sandbox = Sandbox::new("boot-loader-live");
     unbooted_disk(&sandbox);
     let io = Answers::new(None);
     sandbox
         .with(&io, |ctx| {
-            runner::install(ctx, &[&crate::Refind], &[&crate::Refind])
+            runner::install(ctx, &[&crate::BootLoader], &[&crate::BootLoader])
         })
         .unwrap();
-    let results = sandbox.with(&io, |ctx| runner::verify(ctx, &[&crate::Refind]));
+    let results = sandbox.with(&io, |ctx| runner::verify(ctx, &[&crate::BootLoader]));
+    assert!(results[0].1.is_ok(), "{:?}", results[0].1);
+    assert_eq!(
+        fs::read_to_string(sandbox.root.join("nvram")).unwrap(),
+        WINDOWS_ENTRY
+    );
+    assert_eq!(system_file(&sandbox, "/etc/kernel/cmdline"), None);
+    assert!(
+        io.notes
+            .borrow()
+            .iter()
+            .any(|note| note.starts_with("Skipping the start of InayOS"))
+    );
+}
+
+/// `unbooted_disk` with Arch's kernel, pacman's configuration, and the package of the
+/// signed systemd-boot in reach of a `pacman` that downloads it.
+fn signed_kernel_disk(sandbox: &Sandbox) {
+    unbooted_disk(sandbox);
+    let root = sandbox.root.join("system");
+    fs::write(
+        root.join("etc/pacman.conf"),
+        "[core]\nInclude = /etc/pacman.d/mirrorlist\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("etc/pacman.d")).unwrap();
+    sandbox.fake(
+        "pacman-key",
+        r#"printf 'pacman-key %s\n' "$*" >> "$INAYOS_TEST_LOG"
+case "$1" in
+    --list-keys) [ -e "$INAYOS_TEST_ROOT/key-$2" ] ;;
+    --lsign-key) : > "$INAYOS_TEST_ROOT/key-$2" ;;
+    --verify) [ ! -e "$INAYOS_TEST_ROOT/bad-signature" ] ;;
+esac"#,
+    );
+    sandbox.fake("bsdtar", "printf 'MZ signed systemd-boot'");
+}
+
+const SIGNED_MODULES: [&dyn Module; 2] = [&crate::Kernel::CachyosSigned, &crate::BootLoader];
+
+#[test]
+fn the_signed_kernel_replaces_arch_s_and_starts_through_the_signed_boot_loader() {
+    let sandbox = Sandbox::new("signed-kernel");
+    signed_kernel_disk(&sandbox);
+    fs::write(sandbox.root.join("installed/linux"), "").unwrap();
+    let io = Answers::new(None);
+    for _ in 0..2 {
+        install_new_system(&sandbox, &SIGNED_MODULES).unwrap();
+    }
+    assert!(sandbox.installed("linux-cachyos-eac"));
+    assert!(!sandbox.installed("linux"));
+    assert_eq!(
+        system_file(&sandbox, "/efi/EFI/cachyos-eac/systemd-bootx64.efi").as_deref(),
+        Some("MZ signed systemd-boot")
+    );
+    assert_eq!(
+        system_file(&sandbox, "/efi/EFI/systemd/systemd-bootx64.efi"),
+        None
+    );
+    assert!(
+        fs::read_to_string(sandbox.root.join("nvram"))
+            .unwrap()
+            .contains("\\EFI\\cachyos-eac\\systemd-bootx64.efi")
+    );
+    // The repository comes last and takes no part in a system update.
+    let conf = system_file(&sandbox, "/etc/pacman.conf").unwrap();
+    assert!(conf.ends_with("\nInclude = /etc/pacman.d/inayos-cachyos.conf\n"));
+    assert_eq!(conf.matches("inayos-cachyos").count(), 1);
+    let repository = system_file(&sandbox, "/etc/pacman.d/inayos-cachyos.conf").unwrap();
+    assert!(repository.contains("Usage = Sync Search Install\n"));
+    let cmdline = system_file(&sandbox, "/etc/kernel/cmdline").unwrap();
+    assert!(cmdline.starts_with("root=UUID=5e2a rw rootflags=subvol=/@ lockdown=integrity "));
+    assert!(cmdline.contains(" intel_iommu=on"));
+    let results = sandbox.with_mode(&io, RunMode::Installer, |ctx| {
+        runner::verify(ctx, &SIGNED_MODULES)
+    });
     for (name, result) in results {
         assert!(result.is_ok(), "{name}: {result:?}");
     }
-    assert_eq!(sandbox.calls("refind-install"), 0);
-    assert!(!sandbox.installed("refind"));
-    assert!(io.notes.borrow().iter().any(
-        |note| note == "Skipping the rEFInd theme because a rEFInd installation was not found"
-    ));
+
+    let remove = || {
+        sandbox.with(&io, |ctx| {
+            runner::remove(
+                ctx,
+                &SIGNED_MODULES,
+                &[&crate::Kernel::CachyosSigned],
+                false,
+            )
+        })
+    };
+    // CachyOS's NVIDIA driver needs its kernel, and an exact version of `nvidia-utils`.
+    let driver = sandbox.root.join("installed/linux-cachyos-eac-nvidia-open");
+    fs::write(&driver, "").unwrap();
+    let error = remove().unwrap_err();
+    assert!(
+        error.to_string().contains("remove kernel drivers"),
+        "{error}"
+    );
+    assert!(!sandbox.installed("linux"));
+    fs::remove_file(driver).unwrap();
+
+    remove().unwrap();
+    assert!(sandbox.installed("linux"));
+    assert!(!sandbox.installed("linux-cachyos-eac"));
+    assert_eq!(
+        system_file(&sandbox, "/etc/pacman.conf").as_deref(),
+        Some("[core]\nInclude = /etc/pacman.d/mirrorlist\n")
+    );
+    assert_eq!(
+        system_file(&sandbox, "/efi/EFI/cachyos-eac/systemd-bootx64.efi"),
+        None
+    );
+    // The options of the other modules stay.
+    assert_eq!(
+        system_file(&sandbox, "/etc/kernel/cmdline").as_deref(),
+        Some("root=UUID=5e2a rw rootflags=subvol=/@ panic=15 systemd.crash_action=reboot\n")
+    );
+    // The machine still starts, through Arch's systemd-boot.
+    assert!(system_file(&sandbox, "/efi/EFI/systemd/systemd-bootx64.efi").is_some());
+    let nvram = fs::read_to_string(sandbox.root.join("nvram")).unwrap();
+    assert!(
+        nvram.contains("\\EFI\\systemd\\systemd-bootx64.efi"),
+        "{nvram}"
+    );
+    assert!(!nvram.contains("cachyos-eac"), "{nvram}");
+}
+
+#[test]
+fn a_running_system_keeps_the_kernel_it_has() {
+    let sandbox = Sandbox::new("signed-kernel-running");
+    signed_kernel_disk(&sandbox);
+    fs::write(sandbox.root.join("installed/linux"), "").unwrap();
+    let modules: [&dyn Module; 1] = [&crate::Kernel::CachyosSigned];
+    let io = Answers::new(Some(true));
+    sandbox
+        .with(&io, |ctx| runner::install(ctx, &modules, &modules))
+        .unwrap();
+    assert!(sandbox.installed("linux"));
+    assert!(!sandbox.installed("linux-cachyos-eac"));
+    assert_eq!(
+        system_file(&sandbox, "/etc/pacman.conf").as_deref(),
+        Some("[core]\nInclude = /etc/pacman.d/mirrorlist\n")
+    );
+    let results = sandbox.with(&io, |ctx| runner::verify(ctx, &modules));
+    assert!(results[0].1.is_ok(), "{:?}", results[0].1);
+}
+
+#[test]
+fn a_signed_boot_loader_with_a_bad_signature_leaves_arch_s_kernel_in_place() {
+    let sandbox = Sandbox::new("signed-kernel-bad-signature");
+    signed_kernel_disk(&sandbox);
+    fs::write(sandbox.root.join("installed/linux"), "").unwrap();
+    fs::write(sandbox.root.join("bad-signature"), "").unwrap();
+    install_new_system(&sandbox, &SIGNED_MODULES).unwrap_err();
+    assert!(sandbox.installed("linux"));
+    assert_eq!(
+        system_file(&sandbox, "/efi/EFI/cachyos-eac/systemd-bootx64.efi"),
+        None
+    );
+}
+
+#[test]
+fn the_signed_kernel_stays_off_an_encrypted_system() {
+    let sandbox = Sandbox::new("signed-kernel-encrypted");
+    signed_kernel_disk(&sandbox);
+    fs::write(sandbox.root.join("installed/linux"), "").unwrap();
+    let system = sandbox.root.join("system");
+    fs::write(
+        system.join("etc/crypttab.initramfs"),
+        "system UUID=1111 none tpm2-device=auto,discard\n",
+    )
+    .unwrap();
+    fs::create_dir_all(system.join("etc/kernel")).unwrap();
+    fs::write(
+        system.join("etc/kernel/cmdline"),
+        "root=/dev/mapper/system rw\n",
+    )
+    .unwrap();
+    let modules: [&dyn Module; 1] = [&crate::Kernel::CachyosSigned];
+    sandbox
+        .with(&Answers::new(None), |ctx| {
+            runner::install(ctx, &modules, &modules)
+        })
+        .unwrap();
+    assert!(sandbox.installed("linux"));
+    assert!(!sandbox.installed("linux-cachyos-eac"));
 }
 
 /// A system where NetworkManager runs, with the programs that apply kernel settings.
@@ -4213,26 +4216,37 @@ fn snapshots_need_the_snapshot_subvolume_on_the_new_system_and_skip_without_it_o
     );
 }
 
-/// rEFInd on the EFI system partition at `/efi` with its Btrfs driver, the refind
-/// package's copies in `/usr/share/refind`, one kernel in /boot, and a fake `sbctl` that
-/// keeps its keys, Setup Mode, saved files and signatures under `sbctl/`. The firmware
-/// starts in Setup Mode with no keys.
+/// systemd-boot on the EFI system partition at `/efi`, as the boot-loader module leaves it.
+fn systemd_boot(sandbox: &Sandbox) {
+    efi_partition(sandbox);
+    let root = sandbox.root.join("system");
+    for folder in ["efi/EFI/systemd", "efi/loader", "usr/lib/systemd/boot/efi"] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    fs::write(root.join("efi/loader/loader.conf"), "timeout 0\n").unwrap();
+    for loader in ["efi/EFI/systemd", "usr/lib/systemd/boot/efi"] {
+        fs::write(root.join(loader).join("systemd-bootx64.efi"), "MZ").unwrap();
+    }
+}
+
+/// systemd-boot, one kernel in /boot, and a fake `sbctl` that
+/// keeps its keys, Setup Mode, saved files and signatures under `sbctl/`. Like the real one,
+/// it does not save a file that is signed already, and cannot read it afterwards. The
+/// firmware starts in Setup Mode with no keys.
 fn secure_boot_system(sandbox: &Sandbox) {
     system(sandbox);
+    systemd_boot(sandbox);
     let system_root = sandbox.root.join("system");
-    for folder in ["efi/EFI/refind", "usr/share/refind"] {
-        let folder = system_root.join(folder);
-        fs::create_dir_all(folder.join("drivers_x64")).unwrap();
-        fs::write(folder.join("refind_x64.efi"), "rEFInd").unwrap();
-        fs::write(folder.join("drivers_x64/btrfs_x64.efi"), "btrfs").unwrap();
-    }
-    fs::write(
-        system_root.join("efi/EFI/refind/refind.conf"),
-        "timeout 5\n",
-    )
-    .unwrap();
     fs::create_dir_all(system_root.join("boot")).unwrap();
     fs::write(system_root.join("boot/vmlinuz-linux"), "kernel").unwrap();
+    let efivars = system_root.join("sys/firmware/efi/efivars");
+    fs::create_dir_all(&efivars).unwrap();
+    fs::write(
+        efivars.join("SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"),
+        [6, 0, 0, 0, 0],
+    )
+    .unwrap();
+    boot_guard_program(sandbox, COPY_KERNELS);
     let state = sandbox.root.join("sbctl");
     fs::create_dir_all(&state).unwrap();
     fs::write(state.join("setup-mode"), "").unwrap();
@@ -4245,10 +4259,15 @@ flag() { if [ -e "$state/$1" ]; then printf true; else printf false; fi; }
 command="$1"; shift
 case "$command" in
     status) printf '{"installed":%s,"guid":"","setup_mode":%s,"secure_boot":%s,"vendors":[]}\n' \
-        "$(flag keys)" "$(flag setup-mode)" "$(flag secure-boot)" ;;
-    create-keys) : > "$state/keys" ;;
-    enroll-keys) [ -e "$state/setup-mode" ] && [ -e "$state/keys" ] || exit 1
-        rm "$state/setup-mode"; printf '%s\n' "$*" > "$state/enrolled" ;;
+        "$([ -d "$INAYOS_TEST_ROOT/system/var/lib/sbctl/keys" ] && echo true || echo false)" "$(flag setup-mode)" "$(flag secure-boot)" ;;
+    create-keys) : > "$state/keys"
+        mkdir -p "$INAYOS_TEST_ROOT/system/var/lib/sbctl/keys/db"
+        : > "$INAYOS_TEST_ROOT/system/var/lib/sbctl/keys/db/db.key" ;;
+    enroll-keys) [ -e "$state/keys" ] || exit 1
+        case " $* " in *" --append "*) ;; *) [ -e "$state/setup-mode" ] || exit 1 ;; esac
+        case " $* " in *" --custom "*) cat "$INAYOS_TEST_ROOT/system/var/lib/sbctl/keys/custom/db/cachyos-eac-ca.der" \
+            >> "$INAYOS_TEST_ROOT/system/sys/firmware/efi/efivars/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f" ;; esac
+        rm -f "$state/setup-mode"; printf '%s\n' "$*" > "$state/enrolled" ;;
     sign) [ -e "$state/keys" ] || exit 1
         save= output=
         while [ "$#" -gt 0 ]; do
@@ -4260,6 +4279,9 @@ case "$command" in
             shift
         done
         [ -n "$output" ] || output="$file"
+        case "$(tail -c 7 "$output" 2>/dev/null)" in " signed") [ "$file" != "$output" ] ||
+            grep -qxF "$(strip "$file")" "$state/files" 2>/dev/null || exit 0 ;; esac
+        contents="$(cat "$file")"; printf '%s signed' "${contents% signed}" > "$output"
         strip "$output" >> "$state/signed"; echo >> "$state/signed"
         if [ -n "$save" ] && ! grep -qxF "$(strip "$file")" "$state/files" 2>/dev/null; then
             strip "$file" >> "$state/files"; echo >> "$state/files"
@@ -4274,12 +4296,28 @@ case "$command" in
     verify) shift; printf '['; separator=
         for file; do
             name="$(strip "$file")"; signed=0
-            grep -qxF "$name" "$state/signed" 2>/dev/null && signed=1
+            case "$name" in /boot/*) grep -qxF "$name" "$state/files" 2>/dev/null || continue ;; esac
+            case "$(tail -c 7 "$file" 2>/dev/null)" in " signed") signed=1 ;; esac
             printf '%s{"file_name":"%s","is_signed":%s}' "$separator" "$name" "$signed"; separator=,
         done
         printf ']\n' ;;
 esac"#,
     );
+}
+
+/// The guard's part in the start: a copy of each kernel, and an entry that starts it.
+const COPY_KERNELS: &str = r#"system="$INAYOS_TEST_ROOT/system"
+mkdir -p "$system/efi/EFI/inayos/boot" "$system/efi/loader/entries"
+for kernel in "$system"/boot/vmlinuz-*; do
+    cp "$kernel" "$system/efi/EFI/inayos/boot/1-${kernel##*/}"
+    printf 'title InayOS\nlinux /EFI/inayos/boot/1-%s\n' "${kernel##*/}" > "$system/efi/loader/entries/inayos.conf"
+done"#;
+
+fn boot_guard_program(sandbox: &Sandbox, script: &str) {
+    let path = sandbox.root.join("system/usr/bin/inayos-guard");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// How many times a fake program logged a call that starts with `call`. sudo logs its own
@@ -4302,6 +4340,9 @@ fn secure_boot_on_the_new_system_signs_every_boot_file_and_leaves_enrolling_to_t
     secure_boot_system(&sandbox);
     let modules: [&dyn Module; 1] = [&crate::SecureBoot];
     let io = Answers::new(None);
+    let fallback = sandbox.root.join("system/efi/EFI/BOOT/BOOTX64.EFI");
+    fs::create_dir_all(fallback.parent().unwrap()).unwrap();
+    fs::write(&fallback, "MZ #### LoaderInfo: systemd-boot 263 ####").unwrap();
     sandbox
         .with_mode(&io, RunMode::Installer, |ctx| {
             runner::install(ctx, &modules, &modules)
@@ -4311,16 +4352,22 @@ fn secure_boot_on_the_new_system_signs_every_boot_file_and_leaves_enrolling_to_t
     assert!(sbctl_state(&sandbox, "keys").is_some());
     assert_eq!(program_calls(&sandbox, "sbctl enroll-keys"), 0);
     assert!(io.questions.borrow().is_empty(), "{:?}", io.questions);
-    // rEFInd and its driver are signed from the package's copies, so sbctl's hook signs
-    // them again after a rEFInd update; the kernel is signed in place.
+    // systemd-boot is signed from the package's copy, so sbctl's hook signs it again after
+    // an update of systemd; the kernel is signed in place.
     assert_eq!(
         sbctl_state(&sandbox, "files").unwrap(),
-        "/usr/share/refind/drivers_x64/btrfs_x64.efi\n/usr/share/refind/refind_x64.efi\n/boot/vmlinuz-linux\n"
+        "/usr/lib/systemd/boot/efi/systemd-bootx64.efi\n/boot/vmlinuz-linux\n"
     );
-    assert_eq!(
-        sbctl_state(&sandbox, "signed").unwrap(),
-        "/efi/EFI/refind/drivers_x64/btrfs_x64.efi\n/efi/EFI/refind/refind_x64.efi\n/boot/vmlinuz-linux\n"
-    );
+    // systemd copies the signed file beside its own to the partition when it updates it.
+    for file in [
+        "/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed",
+        "/efi/EFI/systemd/systemd-bootx64.efi",
+        "/efi/EFI/BOOT/BOOTX64.EFI",
+        "/boot/vmlinuz-linux",
+    ] {
+        let contents = system_file(&sandbox, file).unwrap();
+        assert!(contents.ends_with(" signed"), "{file}: {contents}");
+    }
 
     // On a running system, a firmware still in Setup Mode fails the check.
     let results = sandbox.with(&io, |ctx| runner::verify(ctx, &modules));
@@ -4359,6 +4406,29 @@ fn secure_boot_on_a_running_system_asks_then_enrolls_after_the_last_signature() 
     )
     .unwrap();
     let modules: [&dyn Module; 1] = [&crate::SecureBoot];
+    // systemd-boot starts copies of the kernels, which only the guard makes. Keys that go
+    // in before the copies are signed would leave nothing that starts.
+    let entries = sandbox.root.join("system/efi/loader/entries");
+    let copies = sandbox.root.join("system/efi/EFI/inayos/boot");
+    for folder in [&entries, &copies] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    fs::write(copies.join("1-vmlinuz-linux"), "kernel").unwrap();
+    fs::write(
+        entries.join("inayos.conf"),
+        "title InayOS\nlinux /EFI/inayos/boot/1-vmlinuz-linux\n",
+    )
+    .unwrap();
+    boot_guard_program(&sandbox, "exit 0");
+    let error = sandbox
+        .with(&Answers::new(Some(true)), |ctx| {
+            runner::install(ctx, &modules, &modules)
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("1-vmlinuz-linux"), "{error}");
+    assert_eq!(program_calls(&sandbox, "sbctl enroll-keys"), 0);
+
+    boot_guard_program(&sandbox, COPY_KERNELS);
     let io = Answers::new(Some(true));
     sandbox
         .with(&io, |ctx| runner::install(ctx, &modules, &modules))
@@ -4382,6 +4452,101 @@ fn secure_boot_on_a_running_system_asks_then_enrolls_after_the_last_signature() 
     for (name, result) in results {
         assert!(result.is_ok(), "{name}: {result:?}");
     }
+}
+
+#[test]
+fn secure_boot_never_signs_the_signed_kernel_and_enrolls_its_certificate() {
+    let sandbox = Sandbox::new("secure-boot-signed-kernel");
+    secure_boot_system(&sandbox);
+    fs::write(sandbox.root.join("installed/linux-cachyos-eac"), "").unwrap();
+    let root = sandbox.root.join("system");
+    fs::rename(
+        root.join("boot/vmlinuz-linux"),
+        root.join("boot/vmlinuz-linux-cachyos-eac"),
+    )
+    .unwrap();
+    fs::rename(
+        root.join("efi/EFI/systemd"),
+        root.join("efi/EFI/cachyos-eac"),
+    )
+    .unwrap();
+    let custom = root.join("var/lib/sbctl/keys/custom/db");
+    fs::create_dir_all(&custom).unwrap();
+    fs::write(custom.join("cachyos-eac-ca.der"), "the certificate").unwrap();
+    let efivars = root.join("sys/firmware/efi/efivars");
+    fs::create_dir_all(&efivars).unwrap();
+    let database = efivars.join("db-d719b2cb-3d3a-4596-a3bc-dad00e67656f");
+    fs::write(&database, "another certificate").unwrap();
+    let modules: [&dyn Module; 1] = [&crate::SecureBoot];
+    let io = Answers::new(Some(true));
+    sandbox
+        .with(&io, |ctx| runner::install(ctx, &modules, &modules))
+        .unwrap();
+    assert_eq!(sandbox.calls("sbctl sign"), 0);
+    assert_eq!(
+        sbctl_state(&sandbox, "enrolled").as_deref(),
+        Some("--microsoft --custom\n")
+    );
+
+    // A firmware that lost the certificate refuses the kernel. It still holds the
+    // machine's keys, so the certificate joins them.
+    fs::write(&database, "another certificate").unwrap();
+    let results = sandbox.with(&io, |ctx| runner::verify(ctx, &modules));
+    let error = results[0].1.as_ref().unwrap_err().to_string();
+    assert!(error.contains("CachyOS's certificate"), "{error}");
+    sandbox
+        .with(&io, |ctx| runner::install(ctx, &modules, &modules))
+        .unwrap();
+    assert_eq!(
+        sbctl_state(&sandbox, "enrolled").as_deref(),
+        Some("--append --partial db --ignore-immutable --custom\n")
+    );
+}
+
+#[test]
+fn secure_boot_saves_a_kernel_that_was_signed_before_so_its_updates_are_signed() {
+    let sandbox = Sandbox::new("secure-boot-signed-before");
+    secure_boot_system(&sandbox);
+    let root = sandbox.root.join("system");
+    fs::write(root.join("boot/vmlinuz-linux"), "kernel signed").unwrap();
+    let package = root.join("usr/lib/modules/7.0-arch1");
+    fs::create_dir_all(&package).unwrap();
+    fs::write(package.join("pkgbase"), "linux\n").unwrap();
+    fs::write(package.join("vmlinuz"), "kernel").unwrap();
+    let modules: [&dyn Module; 1] = [&crate::SecureBoot];
+    let io = Answers::new(Some(true));
+    sandbox
+        .with(&io, |ctx| runner::install(ctx, &modules, &modules))
+        .unwrap();
+    assert!(
+        sbctl_state(&sandbox, "files")
+            .unwrap()
+            .contains("/boot/vmlinuz-linux\n")
+    );
+    assert_eq!(
+        system_file(&sandbox, "/boot/vmlinuz-linux").as_deref(),
+        Some("kernel signed")
+    );
+}
+
+#[test]
+fn secure_boot_is_skipped_on_a_firmware_without_it() {
+    let sandbox = Sandbox::new("secure-boot-none");
+    secure_boot_system(&sandbox);
+    fs::remove_file(
+        sandbox.root.join(
+            "system/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c",
+        ),
+    )
+    .unwrap();
+    let modules: [&dyn Module; 1] = [&crate::SecureBoot];
+    let io = Answers::new(Some(true));
+    sandbox
+        .with(&io, |ctx| runner::install(ctx, &modules, &modules))
+        .unwrap();
+    assert_eq!(sandbox.calls("sbctl"), 0);
+    let results = sandbox.with(&io, |ctx| runner::verify(ctx, &modules));
+    assert!(results[0].1.is_ok(), "{:?}", results[0].1);
 }
 
 #[test]
@@ -4466,7 +4631,7 @@ fn removing_secure_boot_waits_for_secure_boot_off_and_keeps_the_keys() {
         "{error}"
     );
     assert!(sandbox.installed("sbctl"));
-    assert_eq!(sbctl_state(&sandbox, "files").unwrap().lines().count(), 3);
+    assert_eq!(sbctl_state(&sandbox, "files").unwrap().lines().count(), 2);
 
     fs::remove_file(sandbox.root.join("sbctl/secure-boot")).unwrap();
     let report = sandbox
@@ -4481,18 +4646,12 @@ fn removing_secure_boot_waits_for_secure_boot_off_and_keeps_the_keys() {
     );
 }
 
-/// rEFInd on `/efi`, and the guard program and its hook where the `inayos` package puts
-/// them. The fake guard writes `guard-status` as its status file and a default entry next
-/// to `refind.conf`.
+/// systemd-boot on `/efi`, and the guard program and its hook where the `inayos` package
+/// puts them. The fake guard writes `guard-status` as its status file and an entry.
 fn guarded_system(sandbox: &Sandbox) {
     system(sandbox);
     let system_root = sandbox.root.join("system");
-    fs::create_dir_all(system_root.join("efi/EFI/refind")).unwrap();
-    fs::write(
-        system_root.join("efi/EFI/refind/refind.conf"),
-        "timeout 5\n",
-    )
-    .unwrap();
+    systemd_boot(sandbox);
     fs::create_dir_all(system_root.join("usr/bin")).unwrap();
     fs::create_dir_all(system_root.join("usr/share/libalpm/hooks")).unwrap();
     fs::write(
@@ -4505,7 +4664,8 @@ fn guarded_system(sandbox: &Sandbox) {
         r#"printf 'inayos-guard %s\n' "$*" >> "$INAYOS_TEST_LOG"
 mkdir -p "$INAYOS_TEST_ROOT/system/var/lib/inayos-guard"
 cp "$INAYOS_TEST_ROOT/guard-status" "$INAYOS_TEST_ROOT/system/var/lib/inayos-guard/status.json"
-printf 'default_selection "Boot with standard options"\n' > "$INAYOS_TEST_ROOT/system/efi/EFI/refind/inayos-guard.conf""#,
+mkdir -p "$INAYOS_TEST_ROOT/system/efi/loader/entries"
+printf 'title InayOS\n' > "$INAYOS_TEST_ROOT/system/efi/loader/entries/inayos+2.conf""#,
     );
     fs::write(
         sandbox.root.join("guard-status"),
@@ -4514,7 +4674,8 @@ printf 'default_selection "Boot with standard options"\n' > "$INAYOS_TEST_ROOT/s
     .unwrap();
 }
 
-const GUARD_FILES: [&str; 4] = [
+const GUARD_FILES: [&str; 5] = [
+    "/etc/systemd/system/inayos-guard-confirm.service",
     "/etc/systemd/system/inayos-guard-boot.service",
     "/etc/systemd/system/fwupd.service.d/inayos-guard.conf",
     "/etc/systemd/user/inayos-guard-notify.path",
@@ -4539,7 +4700,7 @@ fn the_boot_guard_hooks_into_pacman_checks_once_at_install_and_reports_a_failed_
     }
     // fwupd's start only records the Secure Boot variables; the guard adds its TPM slot
     // when fwupd stops after changing them or staging a capsule.
-    let fwupd = settings(&system_file(&sandbox, GUARD_FILES[1]).unwrap());
+    let fwupd = settings(&system_file(&sandbox, GUARD_FILES[2]).unwrap());
     assert_eq!(fwupd.len(), 3, "{fwupd:?}");
     assert_eq!(fwupd[0], "[Service]");
     assert!(
@@ -4563,7 +4724,6 @@ fn the_boot_guard_hooks_into_pacman_checks_once_at_install_and_reports_a_failed_
         "inayos-guard-notify.path"
     ));
     assert_eq!(program_calls(&sandbox, "inayos-guard check-update"), 1);
-    assert!(system_file(&sandbox, "/efi/EFI/refind/inayos-guard.conf").is_some());
     let results = sandbox.with_mode(&io, RunMode::Installer, |ctx| runner::verify(ctx, &modules));
     for (name, result) in results {
         assert!(result.is_ok(), "{name}: {result:?}");
@@ -4582,12 +4742,16 @@ fn the_boot_guard_hooks_into_pacman_checks_once_at_install_and_reports_a_failed_
         .with(&io, |ctx| runner::remove(ctx, &modules, &modules, false))
         .unwrap();
     assert!(!report.unanswered);
-    for path in GUARD_FILES.into_iter().chain([
-        "/efi/EFI/refind/inayos-guard.conf",
-        "/var/lib/inayos-guard/status.json",
-    ]) {
+    for path in GUARD_FILES
+        .into_iter()
+        .chain(["/var/lib/inayos-guard/status.json"])
+    {
         assert_eq!(system_file(&sandbox, path), None, "{path} is still there");
     }
+    assert!(
+        system_file(&sandbox, "/efi/loader/entries/inayos+2.conf").is_some(),
+        "the machine lost what it starts"
+    );
     assert!(!enabled(
         &sandbox,
         ServiceScope::System,
@@ -4875,7 +5039,7 @@ fn encrypted_system(sandbox: &Sandbox) {
 root="$INAYOS_TEST_ROOT/system"
 if [ -e "$root/etc/mkinitcpio.conf.d/inayos-encryption.conf" ]; then
     printf 'usr/lib/systemd/systemd-cryptsetup\nusr/lib/systemd/systemd-hibernate-resume\n' > "$root/boot/initramfs-linux.img"
-    [ -d "$root/efi/EFI/Linux" ] && cp "$root/etc/kernel/cmdline" "$root/efi/EFI/Linux/inayos-linux.efi"
+    [ -d "$root/efi/EFI/inayos" ] && cp "$root/etc/kernel/cmdline" "$root/efi/EFI/inayos/normal.efi"
 else
     printf 'usr/lib/systemd/systemd-hibernate-resume\n' > "$root/boot/initramfs-linux.img"
 fi
@@ -4910,13 +5074,13 @@ fn encryption_builds_the_unified_kernel_image_that_opens_the_volumes_once() {
     for wanted in [
         "PRESETS=('default')",
         "default_image=\"/boot/initramfs-linux.img\"",
-        "default_uki=\"/efi/EFI/Linux/inayos-linux.efi\"",
+        "default_uki=\"/efi/EFI/inayos/normal.efi\"",
     ] {
         assert!(preset.contains(&wanted.to_owned()), "{wanted}: {preset:?}");
     }
     // The image takes the kernel options that the installer wrote.
     assert_eq!(
-        system_file(&sandbox, "/efi/EFI/Linux/inayos-linux.efi").as_deref(),
+        system_file(&sandbox, "/efi/EFI/inayos/normal.efi").as_deref(),
         Some("root=/dev/mapper/system rootflags=subvol=@ rw\n")
     );
     assert_eq!(program_calls(&sandbox, "mkinitcpio -P"), 1);
@@ -5170,9 +5334,9 @@ fn hibernation_never_deletes_a_swap_file_it_did_not_make() {
 fn secure_boot_signs_the_unified_kernel_image_of_an_encrypted_system() {
     let sandbox = Sandbox::new("secure-boot-uki");
     secure_boot_system(&sandbox);
-    let images = sandbox.root.join("system/efi/EFI/Linux");
+    let images = sandbox.root.join("system/efi/EFI/inayos");
     fs::create_dir_all(&images).unwrap();
-    fs::write(images.join("inayos-linux.efi"), "image").unwrap();
+    fs::write(images.join("normal.efi"), "image").unwrap();
     let modules: [&dyn Module; 1] = [&crate::SecureBoot];
     sandbox
         .with_mode(&Answers::new(None), RunMode::Installer, |ctx| {
@@ -5184,7 +5348,7 @@ fn secure_boot_signs_the_unified_kernel_image_of_an_encrypted_system() {
         sbctl_state(&sandbox, "files")
             .unwrap()
             .lines()
-            .any(|file| file == "/efi/EFI/Linux/inayos-linux.efi")
+            .any(|file| file == "/efi/EFI/inayos/normal.efi")
     );
 }
 
@@ -5572,11 +5736,38 @@ case "$1" in
             [ "$path" = "$2" ] && { echo "$package"; exit 0; }
         done < "$root/repository-files"; exit 1 ;;
     -S) shift; for name in "$@"; do case "$name" in -*) ;;
-            lib32-*) [ -e "$root/multilib-read" ] || exit 1; : > "$root/installed/$name" ;;
-            *) : > "$root/installed/$name" ;; esac; done ;;
-    -Rs) shift; for name in "$@"; do case "$name" in -*) ;; *) rm -f "$root/installed/$name" ;; esac; done ;;
+            lib32-*) [ -e "$root/multilib-read" ] || exit 1; : > "$root/installed/${name##*/}" ;;
+            *) : > "$root/installed/${name##*/}" ;; esac; done ;;
+    -Rs) shift; for name in "$@"; do case "$name" in -*) ;; *) rm -f "$root/installed/${name##*/}" ;; esac; done ;;
 esac"#,
     );
+}
+
+#[test]
+fn the_nvidia_driver_of_the_signed_kernel_comes_from_the_repository_of_that_kernel() {
+    let sandbox = Sandbox::new("drivers-signed-kernel");
+    drivers_system(&sandbox);
+    fs::write(sandbox.root.join("installed/linux-cachyos-eac"), "").unwrap();
+    let modules: [&dyn Module; 1] = [&crate::Drivers];
+    sandbox
+        .with(&Answers::new(None), |ctx| {
+            runner::install(ctx, &modules, &modules)
+        })
+        .unwrap();
+    let calls = fs::read_to_string(sandbox.root.join("calls")).unwrap();
+    let driver = calls
+        .lines()
+        .find(|call| call.starts_with("pacman -S ") && call.contains("nvidia-utils"))
+        .unwrap();
+    for package in [
+        "cachyos/linux-cachyos-eac-nvidia-open",
+        "cachyos/nvidia-utils",
+        "cachyos/lib32-nvidia-utils",
+    ] {
+        assert!(driver.contains(package), "{driver}");
+    }
+    assert!(!sandbox.installed("nvidia-open"));
+    assert!(sandbox.installed("vulkan-radeon"));
 }
 
 #[test]

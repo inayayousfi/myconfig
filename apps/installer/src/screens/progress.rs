@@ -10,7 +10,9 @@ use iced::{
 };
 use inayos_install_core::{Installed, Line, RecoveryKey};
 
-use crate::{qr::QrCode, theme};
+use inayos_theme as theme;
+
+use crate::qr::QrCode;
 
 const LOG: &str = "log";
 /// The newest lines the screen draws. The log file keeps every line.

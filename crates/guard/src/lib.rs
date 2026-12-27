@@ -1,15 +1,18 @@
-//! The InayOS boot guard. After each change to the boot files it checks what rEFInd will
-//! start, writes rEFInd's "Previous system" entry for the last snapshot taken before a
-//! pacman transaction, and makes that entry the default when a check fails. At each boot
-//! it checks the kernel's lockdown mode and, on an encrypted system, binds the TPM2 slots
-//! to PCR 7 again after the installer or a firmware update left a temporary slot.
+//! The InayOS boot guard. After each change to the boot files it checks what the machine
+//! will start, copies it to the EFI system partition, and writes the two entries of
+//! systemd-boot: this system, with a number of tries, and the previous system, from the
+//! last snapshot taken before a pacman transaction. A failed check or used-up tries start
+//! the previous system. At each boot it checks the kernel's lockdown mode and, on an
+//! encrypted system, binds the TPM2 slots to PCR 7 again after the installer or a firmware
+//! update left a temporary slot.
 //!
 //! Every program it runs and every file it reads or writes goes through `System`.
 #![cfg(unix)]
 pub mod boot_files;
 pub mod checks;
 pub mod encryption;
-pub mod refind_conf;
+pub mod entries;
+pub mod screen;
 pub mod snapshots;
 pub mod status;
 pub mod system;
@@ -21,8 +24,9 @@ mod fake;
 
 use std::path::{Path, PathBuf};
 
+use boot_files::BootFiles;
 use encryption::Volume;
-use refind_conf::Loader;
+use entries::Starts;
 use snapshots::PreviousSystem;
 use status::{Check, CheckResult, Status};
 use system::{System, read_text};
@@ -34,14 +38,17 @@ const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 /// readable by root alone, removed as soon as the volumes are bound.
 const KEY_FILE: &str = "/run/inayos-guard/recovery-key";
 
+/// What the person needs to know on a system started from a snapshot.
+const FROM_SNAPSHOT: &str = "this is InayOS from before the last update. Your files are the current ones, but anything installed or changed in the system now is gone at the next restart";
+
 /// The guard's own failures, which stop it before it records a result. A failed check is
 /// not one of them: it is part of the result.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "no rEFInd configuration was found at EFI/refind/refind.conf under /efi, /boot/efi or /boot"
+        "no systemd-boot configuration was found at loader/loader.conf under /efi, /boot/efi or /boot"
     )]
-    NoRefind,
+    NoLoader,
     #[error("could not read {path}: {source}")]
     Read {
         path: PathBuf,
@@ -74,207 +81,264 @@ pub struct UpdateReport {
     /// What the guard could not use or do that is not a failure of the normal entry, such
     /// as a snapshot that cannot start.
     pub notes: Vec<String>,
-    /// The snapshot number of the "Previous system" entry, when there is one.
+    /// The snapshot number of the previous system, when one can start.
     pub previous: Option<u32>,
-    /// The `default_selection` written to rEFInd's configuration.
-    pub default_selection: String,
-    pub config: PathBuf,
+    /// Whether the previous system starts from now on, because a check failed.
+    pub starts_previous: bool,
 }
 
-/// How rEFInd starts InayOS on this machine.
-enum Layout {
-    /// rEFInd reads the kernels in /boot on the Btrfs volume.
-    Plain,
-    /// The system is encrypted: rEFInd starts the unified kernel image `normal` on the EFI
-    /// system partition, and the "Previous system" entry starts the image `previous`.
-    Encrypted {
-        volumes: Vec<Volume>,
-        normal: PathBuf,
-        previous: PathBuf,
-        /// The kernel options the "Previous system" image starts with, changed to boot the
-        /// snapshot: those of `/etc/kernel/cmdline`, or those this system started with
-        /// when that file does not open an encrypted root. None when neither does.
-        cmdline: Option<String>,
-    },
+/// The kernel options to start a snapshot with: those of `/etc/kernel/cmdline`, or those
+/// this system started with when that file names no root that can start.
+fn snapshot_options(
+    system: &dyn System,
+    running: &str,
+    volumes: Option<&[Volume]>,
+) -> Option<String> {
+    [
+        uki::kernel_cmdline(system).ok(),
+        Some(running.trim().to_owned()),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|options| match volumes {
+        Some(volumes) => uki::root_failure(options, "", volumes).is_none(),
+        None => boot_files::option_value(options, "root").is_some(),
+    })
 }
 
-/// The top of the EFI system partition, the folder above `EFI/refind`.
-fn esp_root(refind_dir: &Path) -> &Path {
-    refind_dir
-        .parent()
-        .and_then(Path::parent)
-        .unwrap_or(Path::new("/"))
-}
-
-/// Checks the boot files rEFInd starts, writes `inayos-guard.conf` next to rEFInd's
-/// configuration, and records the result. The configuration is written before the result,
-/// so a recorded result always matches the entry rEFInd starts.
+/// Checks the boot files, copies them to the EFI system partition, writes the entries of
+/// systemd-boot, and records the result. The previous system's entry is written first, so
+/// the machine has a way back before its normal entry changes.
 ///
-/// The "Previous system" entry boots the newest "pre" snapshot that passes its own checks,
-/// so a failure only ever makes an entry that can start the default. On an encrypted
-/// system the guard builds that entry's unified kernel image first, and signs it when
-/// Secure Boot is on.
-pub fn check_update(system: &dyn System) -> Result<UpdateOutcome, Error> {
-    let cmdline = read_text(system, Path::new(CMDLINE)).unwrap_or_default();
-    if checks::booted_from_snapshot(&cmdline) {
+/// The previous system is the newest "pre" snapshot that passes its own checks. While this
+/// system has not started since its last change, the snapshot already in use comes first:
+/// a newer one holds the same untried system. On an encrypted system the guard builds a
+/// unified kernel image for the snapshot, and signs it when Secure Boot is on.
+///
+/// `changed` says that the system changed since the last check, even when what its entry
+/// starts did not: a new graphics driver can leave a system without a screen as a new kernel
+/// can. A changed system gets new tries.
+pub fn check_update(system: &dyn System, changed: bool) -> Result<UpdateOutcome, Error> {
+    let running = read_text(system, Path::new(CMDLINE)).unwrap_or_default();
+    if checks::booted_from_snapshot(&running) {
         return Ok(UpdateOutcome::FromSnapshot);
     }
     let boot = boot_files::find(system)?;
-    let esp = esp_root(&boot.refind_dir);
-    let layout = match encryption::volumes(system)? {
-        None => Layout::Plain,
-        Some(volumes) => Layout::Encrypted {
-            cmdline: [
-                uki::kernel_cmdline(system).ok(),
-                Some(cmdline.trim().to_owned()),
-            ]
-            .into_iter()
-            .flatten()
-            .find(|options| uki::root_failure(options, "", &volumes).is_none()),
-            volumes,
-            normal: esp.join(uki::NORMAL),
-            previous: esp.join(uki::PREVIOUS),
-        },
-    };
-    let normal = boot.normal_kernel();
-    let normal_file = normal.map_or("vmlinuz-linux", |kernel| kernel.file.as_str());
-    let normal_options = boot
-        .options
-        .as_ref()
-        .and_then(|options| options.first())
-        .map(String::as_str)
-        .unwrap_or_default();
+    let volumes = encryption::volumes(system)?;
+    let volumes = volumes.as_deref();
     let signed = checks::secure_boot_enforced(system);
+    let folder = boot.esp.join(entries::FOLDER);
+    let files = system.list(&folder).unwrap_or_default();
+    let current = entries::find(&files, entries::NORMAL);
+    let tried = current.iter().any(|entry| entry.tries.is_none());
+    let in_use = entries::find(&files, entries::PREVIOUS)
+        .first()
+        .and_then(|entry| read_text(system, &folder.join(&entry.file)).ok())
+        .and_then(|text| entries::snapshot_of(&text));
 
-    let mut notes = Vec::new();
-    let previous_entry = snapshots::candidates(system, normal_file)
-        .into_iter()
-        .find_map(|candidate| {
-            // On an encrypted system the snapshot's kernel goes into an image the guard
-            // signs, so its own signature does not matter.
-            let kernel_signed = signed && matches!(layout, Layout::Plain);
-            let failures = checks::snapshot_failures(system, &candidate, kernel_signed);
-            if !failures.is_empty() {
-                notes.push(format!(
-                    "snapshot {} cannot start, so the Previous system entry does not use it: {}",
-                    candidate.number,
-                    failures.join("; ")
-                ));
-                return None;
-            }
-            match previous_loader(system, &layout, &candidate, normal_options, signed, esp) {
-                Ok(loader) => Some((candidate, loader)),
-                Err(note) => {
-                    notes.push(format!(
-                        "the Previous system entry cannot start snapshot {}: {note}",
-                        candidate.number
-                    ));
-                    None
-                }
-            }
-        });
-
-    let mut failures = checks::refind_failures(system, &boot);
-    if signed {
-        let mut files = boot.efi_binaries.clone();
-        match &layout {
-            Layout::Plain => files.extend(boot.kernels.iter().map(|kernel| kernel.image.clone())),
-            Layout::Encrypted { normal, .. } => files.push(normal.clone()),
-        }
-        failures.extend(checks::signature_failures(system, &files));
+    let mut candidates = snapshots::candidates(system);
+    if !tried {
+        candidates.sort_by_key(|candidate| Some(candidate.number) != in_use);
     }
-    failures.extend(checks::initramfs_failures(system, &boot.kernels));
-    let normal_selection = match &layout {
-        Layout::Plain => {
-            failures.extend(checks::root_failures(system, boot.options.as_deref()));
-            refind_conf::normal_selection(normal_file)
+    let options = snapshot_options(system, &running, volumes);
+    let mut notes = Vec::new();
+    let previous = candidates.into_iter().find_map(|candidate| {
+        match previous_starts(
+            system,
+            &boot,
+            volumes,
+            &candidate,
+            options.as_deref(),
+            signed,
+        ) {
+            Ok(starts) => Some((candidate, starts)),
+            Err(reason) => {
+                notes.push(format!(
+                    "snapshot {} cannot start, so it is not the previous system: {reason}",
+                    candidate.number
+                ));
+                None
+            }
         }
-        Layout::Encrypted {
-            volumes, normal, ..
-        } => {
-            failures.extend(uki::normal_failures(system, normal, volumes));
-            refind_conf::image_selection(normal)
-        }
-    };
+    });
 
-    let selection = refind_conf::default_selection(
-        failures.is_empty(),
-        previous_entry.is_some(),
-        &normal_selection,
-    );
-    let text = refind_conf::render(
-        previous_entry
-            .as_ref()
-            .map(|(previous, loader)| (previous, loader)),
-        &selection,
-    );
-    let config = boot.refind_dir.join(refind_conf::FILE_NAME);
-    system
-        .write_atomic(&config, text.as_bytes(), 0o644)
-        .map_err(|source| Error::Write {
-            path: config.clone(),
-            source,
-        })?;
-    if let Some((previous, _)) = &previous_entry
-        && let Err(note) = snapshots::keep(system, previous.number)
+    let mut failures: Vec<String> = checks::loader_failure(&boot).into_iter().collect();
+    if signed {
+        let mut signed_files: Vec<PathBuf> = boot.loader.iter().cloned().collect();
+        match volumes {
+            None => signed_files.extend(boot.kernel.iter().map(|kernel| kernel.image.clone())),
+            Some(_) => signed_files.push(boot.esp.join(uki::NORMAL)),
+        }
+        failures.extend(checks::signature_failures(system, &signed_files));
+    }
+    failures.extend(checks::kernel_failures(system, boot.kernel.as_ref()));
+    let normal = normal_starts(system, &boot, volumes, &mut failures);
+
+    let mut used = Vec::new();
+    let text = previous.as_ref().map(|(previous, starts)| {
+        let title = format!("InayOS before the last update ({})", previous.description);
+        entries::render(entries::PREVIOUS, &title, Some(previous.number), starts)
+    });
+    let file = format!("{}.conf", entries::PREVIOUS);
+    let entry = text.as_deref().map(|text| (file.as_str(), text));
+    replace_entry(system, &folder, &files, entries::PREVIOUS, entry)?;
+    used.extend(text.iter().flat_map(|text| entries::files_of(text)));
+
+    let current = current.first();
+    let current_text = current.and_then(|entry| read_text(system, &folder.join(&entry.file)).ok());
+    // A system that cannot be copied keeps its earlier entry, without tries.
+    let text = normal
+        .map(|starts| entries::render(entries::NORMAL, "InayOS", None, &starts))
+        .or_else(|| current_text.clone());
+    if let Some(text) = &text {
+        let unchanged = current.filter(|_| !changed && current_text.as_ref() == Some(text));
+        let file = entries::normal_file(failures.is_empty(), previous.is_some(), unchanged);
+        replace_entry(
+            system,
+            &folder,
+            &files,
+            entries::NORMAL,
+            Some((&file, text)),
+        )?;
+        used.extend(entries::files_of(text));
+    }
+    boot_files::remove_unused(system, &boot.esp, &used);
+
+    let previous = previous.map(|(previous, _)| previous.number);
+    if let Some(number) = previous
+        && let Err(note) = snapshots::keep(system, number)
     {
         notes.push(note);
     }
+    let starts_previous = !failures.is_empty() && previous.is_some();
     let mut result = CheckResult::new(system.now(), failures.clone());
-    result.previous_system_default = Some(selection == refind_conf::PREVIOUS_TITLE);
+    result.previous_system_default = Some(starts_previous);
     status::record(system, Check::Update, result)?;
     Ok(UpdateOutcome::Checked(UpdateReport {
         failures,
         notes,
-        previous: previous_entry.map(|(previous, _)| previous.number),
-        default_selection: selection,
-        config,
+        previous,
+        starts_previous,
     }))
 }
 
-/// What the "Previous system" entry starts for `candidate`: on a plain system its kernel
-/// on the Btrfs volume, and on an encrypted one the unified kernel image the guard builds
-/// for it. Returns why it cannot start the snapshot.
-fn previous_loader(
+/// Makes `entry`, a file name and its text, the only file of the entry `name` in `folder`,
+/// or removes every file of it for None. `files` are the names in the folder.
+fn replace_entry(
     system: &dyn System,
-    layout: &Layout,
-    candidate: &PreviousSystem,
-    normal_options: &str,
-    signed: bool,
-    esp: &Path,
-) -> Result<Loader, String> {
-    match layout {
-        Layout::Plain => refind_conf::previous_options(candidate, normal_options)
-            .map(|options| Loader::Btrfs { options })
-            .ok_or_else(|| format!("{} has no root= option", boot_files::REFIND_LINUX_CONFIG)),
-        Layout::Encrypted {
-            previous, cmdline, ..
-        } => {
-            let cmdline = cmdline.as_deref().ok_or_else(|| {
-                format!(
-                    "neither {} nor {CMDLINE} boots a volume of {}",
-                    uki::KERNEL_CMDLINE,
-                    encryption::CRYPTTAB
-                )
-            })?;
-            uki::build_previous(system, candidate, cmdline, previous, signed)?;
-            let path = previous
-                .strip_prefix(esp)
-                .unwrap_or(previous)
-                .to_string_lossy()
-                .into_owned();
-            Ok(Loader::Image { path })
+    folder: &Path,
+    files: &[String],
+    name: &str,
+    entry: Option<(&str, &str)>,
+) -> Result<(), Error> {
+    if let Some((file, text)) = entry {
+        let path = folder.join(file);
+        if read_text(system, &path).ok().as_deref() != Some(text) {
+            system
+                .create_dir_all(folder)
+                .and_then(|()| system.write_atomic(&path, text.as_bytes(), 0o644))
+                .map_err(|source| Error::Write { path, source })?;
         }
     }
+    for old in entries::find(files, name) {
+        if entry.is_some_and(|(file, _)| file == old.file) {
+            continue;
+        }
+        let path = folder.join(&old.file);
+        system
+            .remove_file(&path)
+            .map_err(|source| Error::Write { path, source })?;
+    }
+    Ok(())
+}
+
+/// Checks this system's root and image, and puts what its entry starts on the EFI system
+/// partition. Adds each failure to `failures`. None when there is nothing to start.
+fn normal_starts(
+    system: &dyn System,
+    boot: &BootFiles,
+    volumes: Option<&[Volume]>,
+    failures: &mut Vec<String>,
+) -> Option<Starts> {
+    if let Some(volumes) = volumes {
+        let image = boot.esp.join(uki::NORMAL);
+        failures.extend(uki::normal_failures(system, &image, volumes));
+        let content = system.read(&image).ok()?;
+        return Some(Starts::Image {
+            image: uki::NORMAL.into(),
+            content: boot_files::short_sum(&content),
+        });
+    }
+    let kernel = boot.kernel.as_ref()?;
+    let starts = uki::kernel_cmdline(system).and_then(|options| {
+        failures.extend(checks::root_failure(system, &options));
+        Ok(Starts::Kernel {
+            kernel: boot_files::copy(system, &boot.esp, &kernel.image)?,
+            initrds: vec![boot_files::copy(system, &boot.esp, &kernel.initramfs)?],
+            options,
+        })
+    });
+    starts.map_err(|failure| failures.push(failure)).ok()
+}
+
+/// Checks the snapshot `candidate` and puts what its entry starts on the EFI system
+/// partition: copies of its kernel and boot images, or on an encrypted system the unified
+/// kernel image the guard builds for it. Returns why it cannot start.
+fn previous_starts(
+    system: &dyn System,
+    boot: &BootFiles,
+    volumes: Option<&[Volume]>,
+    candidate: &PreviousSystem,
+    options: Option<&str>,
+    signed: bool,
+) -> Result<Starts, String> {
+    // On an encrypted system the snapshot's kernel goes into an image the guard signs, so
+    // its own signature does not matter.
+    let failures = checks::snapshot_failures(system, candidate, signed && volumes.is_none());
+    if !failures.is_empty() {
+        return Err(failures.join("; "));
+    }
+    let options = options.ok_or_else(|| {
+        format!(
+            "neither {} nor {CMDLINE} names a root that can start",
+            uki::KERNEL_CMDLINE
+        )
+    })?;
+    if volumes.is_some() {
+        let image = boot.esp.join(uki::PREVIOUS);
+        uki::build_previous(system, candidate, options, &image, signed)?;
+        let content = system
+            .read(&image)
+            .map_err(|error| format!("{} cannot be read: {error}", image.display()))?;
+        return Ok(Starts::Image {
+            image: uki::PREVIOUS.into(),
+            content: boot_files::short_sum(&content),
+        });
+    }
+    let options = entries::previous_cmdline(candidate, options)
+        .ok_or_else(|| format!("{} has no root= option", uki::KERNEL_CMDLINE))?;
+    let copy = |source: &Path| boot_files::copy(system, &boot.esp, source);
+    let mut initrds = Vec::new();
+    for source in candidate.microcode_paths() {
+        initrds.push(copy(&source)?);
+    }
+    initrds.push(copy(&candidate.initramfs_path())?);
+    Ok(Starts::Kernel {
+        kernel: copy(&candidate.kernel_path())?,
+        initrds,
+        options,
+    })
 }
 
 /// Checks the system that just started and records the result: on a normal entry, the
-/// kernel must not lock itself down, which would turn off hibernation. On an encrypted
+/// kernel must not lock itself down unless its options ask for it, because lockdown turns
+/// off hibernation. On an encrypted
 /// system started from a normal entry, each volume with a temporary TPM2 slot gets a new
 /// slot bound to PCR 7 in place of its earlier TPM2 slots, when Secure Boot is in the
 /// state the machine was set up with and no firmware update was prepared during this
 /// boot. Then every TPM2 slot is tested, and a volume that no slot opens is a failure.
-/// A system started from a snapshot is not checked.
+/// A system started from a snapshot is not checked: its result says that this is the
+/// previous system, so the desktop shows it.
 pub fn check_boot(system: &dyn System) -> Result<CheckResult, Error> {
     check_boot_after(system, encryption::TpmReport::default())
 }
@@ -293,9 +357,13 @@ fn check_boot_after(
     let mut changes = before.changes;
     let mut tpm = encryption::TpmReport::default();
     let mut firmware_used = false;
-    if !checks::booted_from_snapshot(&cmdline) {
+    if checks::booted_from_snapshot(&cmdline) {
+        failures.push(FROM_SNAPSHOT.to_owned());
+    } else {
         // Without the file, the kernel has no lockdown support and never locks down.
-        if let Ok(text) = read_text(system, Path::new(checks::LOCKDOWN)) {
+        if boot_files::option_value(&cmdline, "lockdown").is_none()
+            && let Ok(text) = read_text(system, Path::new(checks::LOCKDOWN))
+        {
             match checks::lockdown_mode(&text) {
                 Some("none") => {}
                 Some(mode) => failures.push(format!(
@@ -453,6 +521,7 @@ mod tests {
 
     const VERSION: &str = "7.3.4-arch1-2";
     const OPTIONS: &str = "root=UUID=abc rw rootflags=subvol=@ quiet";
+    const LOADER: &str = "/efi/EFI/systemd/systemd-bootx64.efi";
 
     fn listing(with_modules: bool) -> String {
         let mut text =
@@ -469,20 +538,15 @@ mod tests {
         format!("[\n  {{\n    \"file_name\": \"{file}\",\n    \"is_signed\": {signed}\n  }}\n]\n")
     }
 
-    /// An installed InayOS: rEFInd on /efi with its Btrfs driver, one kernel, a pre
-    /// snapshot taken before the last pacman transaction, and Secure Boot off.
+    /// An installed InayOS: systemd-boot on /efi, one kernel, a pre snapshot taken before
+    /// the last pacman transaction, and Secure Boot off.
     fn machine() -> FakeSystem {
         let system = FakeSystem::default();
-        system.file("/efi/EFI/refind/refind.conf", b"timeout 5\n");
-        system.file("/efi/EFI/refind/refind_x64.efi", b"MZ");
-        system.file("/efi/EFI/refind/drivers_x64/btrfs_x64.efi", b"MZ");
+        system.file("/efi/loader/loader.conf", b"timeout 0\n");
+        system.file(LOADER, b"MZ");
         system.file("/boot/vmlinuz-linux", &kernel_image(VERSION));
         system.file("/boot/initramfs-linux.img", b"cpio");
-        system.file("/boot/intel-ucode.img", b"cpio");
-        system.file(
-            "/boot/refind_linux.conf",
-            format!("\"Boot with standard options\"  \"{OPTIONS}\"\n\"Boot to single-user mode\"    \"{OPTIONS} single\"\n").as_bytes(),
-        );
+        system.file(uki::KERNEL_CMDLINE, format!("{OPTIONS}\n").as_bytes());
         system.file("/dev/disk/by-uuid/abc", b"");
         snapshot(&system, 7, true);
         system.file(checks::SECURE_BOOT_VARIABLE, &[6, 0, 0, 0, 0]);
@@ -510,10 +574,39 @@ mod tests {
     }
 
     fn checked(system: &FakeSystem) -> UpdateReport {
-        match check_update(system).expect("check-update runs") {
+        match check_update(system, false).expect("check-update runs") {
             UpdateOutcome::Checked(report) => report,
             UpdateOutcome::FromSnapshot => panic!("the machine did not start from a snapshot"),
         }
+    }
+
+    /// The names in the entries folder, in the order systemd-boot starts them: an entry
+    /// without tries left comes last.
+    fn entries(system: &FakeSystem) -> Vec<String> {
+        let mut names = system
+            .list(Path::new("/efi/loader/entries"))
+            .unwrap_or_default();
+        names.sort_by_key(|name| (name.contains("+0"), name.contains("previous")));
+        names
+    }
+
+    fn entry(system: &FakeSystem, file: &str) -> String {
+        system
+            .text(&format!("/efi/loader/entries/{file}"))
+            .unwrap_or_else(|| panic!("no entry {file} in {:?}", entries(system)))
+    }
+
+    /// Renames the normal entry as systemd-boot and systemd-bless-boot do.
+    fn renamed(system: &FakeSystem, from: &str, to: &str) {
+        let folder = Path::new("/efi/loader/entries");
+        system
+            .rename(&folder.join(from), &folder.join(to))
+            .expect("the entry exists");
+    }
+
+    /// A changed initramfs, as an update leaves it.
+    fn updated(system: &FakeSystem, contents: &[u8]) {
+        system.file("/boot/initramfs-linux.img", contents);
     }
 
     fn signed(system: &FakeSystem, file: &str, signed: i8) {
@@ -524,20 +617,33 @@ mod tests {
     }
 
     #[test]
-    fn a_healthy_update_keeps_the_normal_entry_and_offers_the_previous_system() {
+    fn a_healthy_update_gets_two_tries_and_offers_the_previous_system() {
         let system = machine();
         system.file(status::FAILED_FILE, b"");
         let report = checked(&system);
         assert_eq!(report.failures, Vec::<String>::new());
         assert_eq!(report.previous, Some(7));
-        let config = system
-            .text("/efi/EFI/refind/inayos-guard.conf")
-            .expect("the rEFInd file");
-        assert!(config.contains("menuentry \"Previous system\""));
-        assert!(config.contains(
-            "options \"root=UUID=abc rootflags=subvol=@snapshots/7/snapshot systemd.volatile=overlay rw quiet\""
+        assert_eq!(entries(&system), ["inayos+2.conf", "inayos-previous.conf"]);
+        let previous = entry(&system, "inayos-previous.conf");
+        assert!(previous.contains(
+            "options root=UUID=abc rootflags=subvol=@snapshots/7/snapshot systemd.volatile=overlay rw quiet\n"
         ));
-        assert!(config.ends_with("default_selection \"vmlinuz-linux from\"\n"));
+        // Each file an entry names is on the EFI system partition, with the contents of
+        // the file it was copied from.
+        let normal = entry(&system, "inayos+2.conf");
+        for (text, boot) in [
+            (&normal, "/boot"),
+            (&previous, "/.snapshots/7/snapshot/boot"),
+        ] {
+            let copies = entries::files_of(text);
+            assert_eq!(copies.len(), 2);
+            for (copy, source) in copies.iter().zip(["vmlinuz-linux", "initramfs-linux.img"]) {
+                assert_eq!(
+                    system.read(&Path::new("/efi").join(copy)).expect("copied"),
+                    system.read(&Path::new(boot).join(source)).expect("there")
+                );
+            }
+        }
         let status = status(&system).expect("readable").expect("recorded");
         assert!(status.passed);
         assert_eq!(
@@ -546,15 +652,11 @@ mod tests {
         );
         assert!(!system.exists(Path::new(status::FAILED_FILE)));
         // The snapshot the entry boots is kept from snapper's number cleanup.
-        assert!(
-            system.log.borrow().contains(
-                &"snapper --no-dbus -c root modify --userdata important=yes 7".to_owned()
-            )
-        );
+        assert!(system.ran("snapper --no-dbus -c root modify --userdata important=yes 7"));
     }
 
     #[test]
-    fn a_boot_image_without_modules_makes_the_previous_system_the_default() {
+    fn a_boot_image_without_modules_starts_the_previous_system() {
         let system = machine();
         system.respond("lsinitcpio /boot/initramfs-linux.img", ok(&listing(false)));
         let report = checked(&system);
@@ -564,10 +666,8 @@ mod tests {
                 "/boot/initramfs-linux.img holds no kernel modules of {VERSION}, the version of /boot/vmlinuz-linux"
             )]
         );
-        let config = system
-            .text("/efi/EFI/refind/inayos-guard.conf")
-            .expect("written");
-        assert!(config.ends_with("default_selection \"Previous system\"\n"));
+        assert!(report.starts_previous);
+        assert_eq!(entries(&system), ["inayos-previous.conf", "inayos+0.conf"]);
         let status = status(&system).expect("readable").expect("recorded");
         assert!(!status.passed);
         assert_eq!(status.failures, report.failures);
@@ -579,6 +679,73 @@ mod tests {
     }
 
     #[test]
+    fn a_system_that_works_stays_confirmed_until_its_boot_files_change() {
+        let system = machine();
+        checked(&system);
+        renamed(&system, "inayos+2.conf", "inayos.conf");
+        checked(&system);
+        assert_eq!(entries(&system), ["inayos.conf", "inayos-previous.conf"]);
+
+        updated(&system, b"new cpio");
+        checked(&system);
+        assert_eq!(entries(&system), ["inayos+2.conf", "inayos-previous.conf"]);
+        // The copy of the replaced boot image leaves the partition, unless the previous
+        // system starts it.
+        let copies = system
+            .list(Path::new("/efi/EFI/inayos/boot"))
+            .expect("copies");
+        assert_eq!(copies.len(), 3, "{copies:?}");
+    }
+
+    /// An update of the graphics driver or the desktop changes no boot file.
+    #[test]
+    fn an_update_that_leaves_the_boot_files_alone_gets_new_tries_too() {
+        let system = machine();
+        checked(&system);
+        renamed(&system, "inayos+2.conf", "inayos.conf");
+        snapshot(&system, 8, true);
+        check_update(&system, true).expect("check-update runs");
+        assert_eq!(entries(&system), ["inayos+2.conf", "inayos-previous.conf"]);
+        assert!(entry(&system, "inayos-previous.conf").contains("@snapshots/8/snapshot"));
+    }
+
+    #[test]
+    fn an_update_that_never_started_does_not_become_the_previous_system() {
+        let system = machine();
+        checked(&system);
+        renamed(&system, "inayos+2.conf", "inayos.conf");
+        // Snapshot 8 holds the system that works, and the update after it is not started
+        // before the next one, whose snapshot 9 holds that update.
+        snapshot(&system, 8, true);
+        updated(&system, b"first update");
+        assert_eq!(checked(&system).previous, Some(8));
+        snapshot(&system, 9, true);
+        updated(&system, b"second update");
+        assert_eq!(checked(&system).previous, Some(8));
+        // Once it started, the snapshot before the next update is a system that works.
+        renamed(&system, "inayos+2.conf", "inayos.conf");
+        snapshot(&system, 10, true);
+        updated(&system, b"third update");
+        assert_eq!(checked(&system).previous, Some(10));
+    }
+
+    #[test]
+    fn a_full_efi_partition_starts_the_previous_system() {
+        let system = machine();
+        checked(&system);
+        renamed(&system, "inayos+2.conf", "inayos.conf");
+        let before = entry(&system, "inayos.conf");
+        updated(&system, b"larger cpio");
+        *system.full.borrow_mut() = true;
+        let report = checked(&system);
+        assert!(
+            report.failures[0].starts_with("/boot/initramfs-linux.img cannot be copied to /efi")
+        );
+        assert_eq!(entries(&system), ["inayos-previous.conf", "inayos+0.conf"]);
+        assert_eq!(entry(&system, "inayos+0.conf"), before);
+    }
+
+    #[test]
     fn a_snapshot_that_cannot_start_is_never_the_previous_system() {
         // A repair attempt after a broken update: snap-pac took snapshot 9 of the broken
         // system, so the entry keeps booting snapshot 7.
@@ -587,7 +754,7 @@ mod tests {
         system.respond("lsinitcpio /boot/initramfs-linux.img", ok(&listing(false)));
         let report = checked(&system);
         assert_eq!(report.previous, Some(7));
-        assert_eq!(report.default_selection, "Previous system");
+        assert!(report.starts_previous);
         assert_eq!(report.failures.len(), 1);
         assert!(report.notes[0].starts_with("snapshot 9 cannot start"));
     }
@@ -596,11 +763,7 @@ mod tests {
     fn with_secure_boot_on_an_unsigned_kernel_fails_the_update() {
         let system = machine();
         system.file(checks::SECURE_BOOT_VARIABLE, &[6, 0, 0, 0, 1]);
-        for file in [
-            "/efi/EFI/refind/refind_x64.efi",
-            "/efi/EFI/refind/drivers_x64/btrfs_x64.efi",
-            "/.snapshots/7/snapshot/boot/vmlinuz-linux",
-        ] {
+        for file in [LOADER, "/.snapshots/7/snapshot/boot/vmlinuz-linux"] {
             signed(&system, file, 1);
         }
         signed(&system, "/boot/vmlinuz-linux", 0);
@@ -609,7 +772,38 @@ mod tests {
             report.failures,
             ["/boot/vmlinuz-linux is not signed, so Secure Boot refuses to start it"]
         );
-        assert_eq!(report.default_selection, "Previous system");
+        assert!(report.starts_previous);
+    }
+
+    #[test]
+    fn the_signed_kernel_of_cachyos_needs_no_signature_of_this_machine() {
+        let system = machine();
+        system.file(checks::SECURE_BOOT_VARIABLE, &[6, 0, 0, 0, 1]);
+        let certificate = "/usr/share/cachyos-eac/cachyos-eac-ca.crt";
+        system.file(certificate, b"");
+        system.file("/efi/EFI/cachyos-eac/systemd-bootx64.efi", b"MZ");
+        let kernel = "vmlinuz-linux-cachyos-eac";
+        let initramfs = "initramfs-linux-cachyos-eac.img";
+        for boot in ["/boot", "/.snapshots/7/snapshot/boot"] {
+            system.file(&format!("{boot}/{kernel}"), &kernel_image(VERSION));
+            system.file(&format!("{boot}/{initramfs}"), b"cpio");
+            system.respond(
+                &format!("lsinitcpio {boot}/{initramfs}"),
+                ok(&listing(true)),
+            );
+            system.respond(
+                &format!("sbverify --cert {certificate} {boot}/{kernel}"),
+                ok("Signature verification OK"),
+            );
+        }
+        system.respond(
+            &format!("sbverify --cert {certificate} /efi/EFI/cachyos-eac/systemd-bootx64.efi"),
+            ok("Signature verification OK"),
+        );
+        let report = checked(&system);
+        assert_eq!(report.failures, Vec::<String>::new());
+        assert_eq!(report.previous, Some(7));
+        assert!(entry(&system, "inayos+2.conf").contains(kernel));
     }
 
     #[test]
@@ -619,8 +813,7 @@ mod tests {
         system.file(checks::SECURE_BOOT_VARIABLE, &[6, 0, 0, 0, 1]);
         snapshot(&system, 5, true);
         for file in [
-            "/efi/EFI/refind/refind_x64.efi",
-            "/efi/EFI/refind/drivers_x64/btrfs_x64.efi",
+            LOADER,
             "/boot/vmlinuz-linux",
             "/.snapshots/5/snapshot/boot/vmlinuz-linux",
         ] {
@@ -630,30 +823,24 @@ mod tests {
         let report = checked(&system);
         assert_eq!(report.failures, Vec::<String>::new());
         assert_eq!(report.previous, Some(5));
-        assert_eq!(report.default_selection, "vmlinuz-linux from");
+        assert!(!report.starts_previous);
         assert!(report.notes[0].starts_with("snapshot 7 cannot start"));
     }
 
     #[test]
     fn check_update_leaves_everything_alone_on_a_system_started_from_a_snapshot() {
         let system = machine();
-        system.file(
-            "/efi/EFI/refind/inayos-guard.conf",
-            b"default_selection \"Previous system\"\n",
-        );
+        system.file("/efi/loader/entries/inayos+0-2.conf", b"title InayOS\n");
         system.file(status::FAILED_FILE, b"");
         system.file(
             "/proc/cmdline",
             b"root=UUID=abc rootflags=subvol=@snapshots/7/snapshot systemd.volatile=overlay rw\n",
         );
         assert_eq!(
-            check_update(&system).expect("check-update runs"),
+            check_update(&system, true).expect("check-update runs"),
             UpdateOutcome::FromSnapshot
         );
-        assert_eq!(
-            system.text("/efi/EFI/refind/inayos-guard.conf").as_deref(),
-            Some("default_selection \"Previous system\"\n")
-        );
+        assert_eq!(entries(&system), ["inayos+0-2.conf"]);
         assert!(system.exists(Path::new(status::FAILED_FILE)));
         assert!(status(&system).expect("readable").is_none());
     }
@@ -669,12 +856,12 @@ mod tests {
         let report = checked(&system);
         assert_eq!(
             report.failures,
-            ["/boot/refind_linux.conf boots root=UUID=abc, a disk that does not exist"]
+            ["/etc/kernel/cmdline boots root=UUID=abc, a disk that does not exist"]
         );
     }
 
     #[test]
-    fn without_a_snapshot_a_failure_keeps_the_normal_entry() {
+    fn without_a_snapshot_a_failure_still_starts_this_system() {
         let system = machine();
         system
             .files
@@ -683,11 +870,9 @@ mod tests {
         system.respond("lsinitcpio /boot/initramfs-linux.img", ok(""));
         let report = checked(&system);
         assert_eq!(report.previous, None);
-        let config = system
-            .text("/efi/EFI/refind/inayos-guard.conf")
-            .expect("written");
-        assert!(!config.contains("menuentry"));
-        assert!(config.ends_with("default_selection \"vmlinuz-linux from\"\n"));
+        assert!(!report.starts_previous);
+        // Counted tries would restart it for ever.
+        assert_eq!(entries(&system), ["inayos.conf"]);
         let status = status(&system).expect("readable").expect("recorded");
         assert_eq!(
             status.update.expect("update").previous_system_default,
@@ -696,7 +881,7 @@ mod tests {
     }
 
     #[test]
-    fn check_boot_fails_on_lockdown_except_from_a_snapshot() {
+    fn check_boot_fails_on_a_lockdown_that_nobody_asked_for() {
         let system = machine();
         system.file(checks::LOCKDOWN, b"none [integrity] confidentiality\n");
         system.file(
@@ -710,9 +895,21 @@ mod tests {
 
         system.file(
             "/proc/cmdline",
-            b"root=UUID=abc rootflags=subvol=@snapshots/7/snapshot systemd.volatile=overlay rw\n",
+            format!("{OPTIONS} lockdown=integrity\n").as_bytes(),
         );
         assert!(check_boot(&system).expect("check-boot runs").passed);
+    }
+
+    #[test]
+    fn a_start_of_the_previous_system_is_reported() {
+        let system = machine();
+        system.file(
+            "/proc/cmdline",
+            b"root=UUID=abc rootflags=subvol=@snapshots/7/snapshot systemd.volatile=overlay rw\n",
+        );
+        let result = check_boot(&system).expect("check-boot runs");
+        assert_eq!(result.failures, [FROM_SNAPSHOT]);
+        assert!(system.exists(Path::new(status::FAILED_FILE)));
     }
 
     const ENCRYPTED_CMDLINE: &str = "root=/dev/mapper/system rootflags=subvol=@ rw quiet";
@@ -728,10 +925,6 @@ mod tests {
     /// volume bound to PCR 7.
     fn encrypted() -> FakeSystem {
         let system = machine();
-        system
-            .files
-            .borrow_mut()
-            .remove(Path::new("/boot/refind_linux.conf"));
         system.file(
             encryption::CRYPTTAB,
             b"system UUID=1111 none tpm2-device=auto,discard\nhome UUID=2222 none tpm2-device=auto,discard\n",
@@ -741,7 +934,7 @@ mod tests {
             format!("{ENCRYPTED_CMDLINE}\n").as_bytes(),
         );
         system.file(
-            "/efi/EFI/Linux/inayos-linux.efi",
+            "/efi/EFI/inayos/normal.efi",
             &uki::tests::image(&[
                 (".cmdline", ENCRYPTED_CMDLINE.as_bytes()),
                 (".linux", &kernel_image(VERSION)),
@@ -775,30 +968,33 @@ mod tests {
         assert_eq!(report.failures, Vec::<String>::new());
         assert_eq!(report.notes, Vec::<String>::new());
         assert_eq!(report.previous, Some(7));
-        assert_eq!(report.default_selection, "inayos-linux.efi");
         assert!(system.exists(Path::new("/efi/EFI/inayos/previous.efi")));
         assert!(!system.exists(Path::new(PREVIOUS_NEW)));
-        let config = system
-            .text("/efi/EFI/refind/inayos-guard.conf")
-            .expect("written");
-        assert!(
-            config.contains(
-                "menuentry \"Previous system\" {\n    loader /EFI/inayos/previous.efi\n}\n"
-            )
+        assert_eq!(entries(&system), ["inayos+2.conf", "inayos-previous.conf"]);
+        assert!(entry(&system, "inayos+2.conf").contains("efi /EFI/inayos/normal.efi\n"));
+        assert!(entry(&system, "inayos-previous.conf").contains("efi /EFI/inayos/previous.efi\n"));
+
+        // The image keeps its path when it changes, and still gets new tries.
+        renamed(&system, "inayos+2.conf", "inayos.conf");
+        checked(&system);
+        assert_eq!(entries(&system)[0], "inayos.conf");
+        system.file(
+            "/efi/EFI/inayos/normal.efi",
+            &uki::tests::image(&[
+                (".cmdline", ENCRYPTED_CMDLINE.as_bytes()),
+                (".linux", &kernel_image(VERSION)),
+                (".initrd", b"new cpio"),
+            ]),
         );
-        assert!(config.ends_with("default_selection \"inayos-linux.efi\"\n"));
+        checked(&system);
+        assert_eq!(entries(&system)[0], "inayos+2.conf");
     }
 
     #[test]
     fn with_secure_boot_on_the_encrypted_update_signs_the_previous_image() {
         let system = encrypted();
         system.file(checks::SECURE_BOOT_VARIABLE, &[6, 0, 0, 0, 1]);
-        for file in [
-            "/efi/EFI/refind/refind_x64.efi",
-            "/efi/EFI/refind/drivers_x64/btrfs_x64.efi",
-            "/efi/EFI/Linux/inayos-linux.efi",
-            PREVIOUS_NEW,
-        ] {
+        for file in [LOADER, "/efi/EFI/inayos/normal.efi", PREVIOUS_NEW] {
             signed(&system, file, 1);
         }
         system.respond(&format!("sbctl sign {PREVIOUS_NEW}"), ok(""));
@@ -806,7 +1002,7 @@ mod tests {
         assert_eq!(report.failures, Vec::<String>::new());
         assert_eq!(report.previous, Some(7));
         assert!(system.ran(&format!("sbctl sign {PREVIOUS_NEW}")));
-        // The snapshot's own kernel is not checked: rEFInd starts the signed image.
+        // The snapshot's own kernel is not checked: the signed image starts.
         assert!(!system.ran(
             "sbctl verify --json --disable-landlock /.snapshots/7/snapshot/boot/vmlinuz-linux"
         ));
@@ -826,7 +1022,7 @@ mod tests {
             ]
         );
         // The snapshot's image takes the options this system started with.
-        assert_eq!(report.default_selection, "Previous system");
+        assert!(report.starts_previous);
     }
 
     #[test]
@@ -841,12 +1037,9 @@ mod tests {
         let report = checked(&system);
         assert_eq!(report.previous, None);
         assert!(report.notes[0].starts_with(
-            "the Previous system entry cannot start snapshot 7: ukify could not build it"
+            "snapshot 7 cannot start, so it is not the previous system: ukify could not build it"
         ));
-        let config = system
-            .text("/efi/EFI/refind/inayos-guard.conf")
-            .expect("written");
-        assert!(!config.contains("menuentry"));
+        assert_eq!(entries(&system), ["inayos.conf"]);
     }
 
     fn first_boot(system: &FakeSystem) {
@@ -906,6 +1099,7 @@ mod tests {
             "sbctl status --json",
             ok("{\"installed\":true,\"setup_mode\":true,\"secure_boot\":false}"),
         );
+        system.file(checks::MACHINE_KEY, b"key");
         for device in [SYSTEM, HOME] {
             opens(&system, device, 1, true);
         }
@@ -934,7 +1128,6 @@ mod tests {
             b"root=/dev/mapper/system rootflags=subvol=@snapshots/7/snapshot systemd.volatile=overlay rw\n",
         );
         let result = check_boot(&system).expect("check-boot runs");
-        assert!(result.passed);
         assert!(result.tpm.is_empty());
         assert!(system.log.borrow().is_empty());
     }
@@ -1055,6 +1248,7 @@ mod tests {
             "sbctl status --json",
             ok("{\"installed\":true,\"setup_mode\":false,\"secure_boot\":false}"),
         );
+        system.file(checks::MACHINE_KEY, b"key");
         let outcome = rebind(&system).expect("rebind runs");
         assert!(matches!(outcome, RebindOutcome::Refused(_)), "{outcome:?}");
         assert!(

@@ -5,15 +5,22 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::{
-    boot_files::{BootFiles, Kernel, REFIND_LINUX_CONFIG, option_value},
+    boot_files::{BootFiles, Kernel, option_value},
     snapshots::PreviousSystem,
     system::System,
+    uki::KERNEL_CMDLINE,
 };
 
 /// The firmware variable that holds 1 when Secure Boot is on. Like every efivarfs file,
 /// it starts with 4 bytes of attributes; the last byte is the value.
 pub const SECURE_BOOT_VARIABLE: &str =
     "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c";
+/// The certificate that signs CachyOS's signed kernel and its systemd-boot, installed with
+/// them.
+const CACHYOS_CERTIFICATE: &str = "/usr/share/cachyos-eac/cachyos-eac-ca.crt";
+/// The machine's own signing key. `sbctl status` says that keys are installed as soon as its
+/// folder exists, which the certificate behind the signed kernel creates.
+pub const MACHINE_KEY: &str = "/var/lib/sbctl/keys/db/db.key";
 pub const LOCKDOWN: &str = "/sys/kernel/security/lockdown";
 
 /// Whether an efivarfs variable's contents say 1.
@@ -25,8 +32,6 @@ pub fn variable_is_set(contents: &[u8]) -> bool {
 #[derive(Debug, Default, Deserialize)]
 struct SbctlStatus {
     #[serde(default)]
-    installed: bool,
-    #[serde(default)]
     setup_mode: bool,
     #[serde(default)]
     secure_boot: bool,
@@ -37,14 +42,14 @@ fn json_part(output: &str, open: char) -> &str {
     output.find(open).map_or("", |start| &output[start..])
 }
 
-/// Whether sbctl's status says Secure Boot is on, or on from the next boot: sbctl has its
-/// keys and the firmware has left Setup Mode, which happens when the keys are enrolled.
-fn sbctl_enforces(status: &str) -> bool {
+/// Whether sbctl's status says Secure Boot is on, or on from the next boot: the machine has
+/// its keys and the firmware has left Setup Mode, which happens when the keys are enrolled.
+fn sbctl_enforces(status: &str, keys: bool) -> bool {
     serde_json::from_str::<SbctlStatus>(json_part(status, '{'))
-        .is_ok_and(|status| status.secure_boot || (status.installed && !status.setup_mode))
+        .is_ok_and(|status| status.secure_boot || (keys && !status.setup_mode))
 }
 
-/// Whether the files rEFInd starts must be signed: Secure Boot is on, or the firmware
+/// Whether the files the machine starts must be signed: Secure Boot is on, or the firmware
 /// holds sbctl's keys and turns it on at the next boot.
 pub fn secure_boot_enforced(system: &dyn System) -> bool {
     if system
@@ -54,7 +59,9 @@ pub fn secure_boot_enforced(system: &dyn System) -> bool {
         return true;
     }
     match system.run("sbctl", &["status", "--json"]) {
-        Ok(output) if output.success() => sbctl_enforces(&output.stdout),
+        Ok(output) if output.success() => {
+            sbctl_enforces(&output.stdout, system.exists(Path::new(MACHINE_KEY)))
+        }
         _ => false,
     }
 }
@@ -69,14 +76,9 @@ pub fn secure_boot_mismatch(system: &dyn System) -> Option<String> {
     if on {
         return None;
     }
-    let keys = match system.run("sbctl", &["status", "--json"]) {
-        Ok(output) if output.success() => {
-            serde_json::from_str::<SbctlStatus>(json_part(&output.stdout, '{'))
-                .is_ok_and(|status| status.installed)
-        }
-        _ => false,
-    };
-    keys.then(|| "Secure Boot is off although sbctl holds the machine's keys".to_owned())
+    system
+        .exists(Path::new(MACHINE_KEY))
+        .then(|| "Secure Boot is off although sbctl holds the machine's keys".to_owned())
 }
 
 /// What `sbctl verify --json` says about one file.
@@ -110,13 +112,32 @@ pub fn signature(output: &str, file: &Path) -> Signature {
     }
 }
 
-/// Checks that sbctl's keys signed each of `files`. Each file is its own sbctl call,
+/// Whether CachyOS signed `file`. Its signature must stay the only one: anti-cheats refuse
+/// a kernel that the machine's own keys signed too.
+fn signed_by_cachyos(system: &dyn System, file: &Path) -> bool {
+    system.exists(Path::new(CACHYOS_CERTIFICATE))
+        && system
+            .run(
+                "sbverify",
+                &[
+                    "--cert",
+                    CACHYOS_CERTIFICATE,
+                    file.to_string_lossy().as_ref(),
+                ],
+            )
+            .is_ok_and(|output| output.success())
+}
+
+/// Checks that CachyOS or sbctl's keys signed each of `files`. Each file is its own sbctl call,
 /// because sbctl stops at the first file that is not an EFI binary and prints no answer.
 /// Landlock is off because it would hide files outside the EFI system partition, such as
 /// the kernels in /boot, that sbctl's database does not list.
 pub fn signature_failures(system: &dyn System, files: &[PathBuf]) -> Vec<String> {
     let mut failures = Vec::new();
     for file in files {
+        if signed_by_cachyos(system, file) {
+            continue;
+        }
         let shown = file.display();
         let path = file.to_string_lossy();
         let output = system.run(
@@ -210,33 +231,24 @@ fn boot_image_failure(
     }
 }
 
-/// Checks that each kernel has its boot image, and that each boot image holds the kernel
-/// modules of the kernel it starts.
-pub fn initramfs_failures(system: &dyn System, kernels: &[Kernel]) -> Vec<String> {
-    let mut failures = Vec::new();
-    if kernels.is_empty() {
-        failures.push("/boot holds no kernel".to_owned());
+/// Checks that the kernel exists and that its boot image holds its modules.
+pub fn kernel_failures(system: &dyn System, kernel: Option<&Kernel>) -> Vec<String> {
+    let Some(kernel) = kernel else {
+        return vec!["/boot holds no kernel".to_owned()];
+    };
+    if !system.exists(&kernel.initramfs) {
+        return vec![format!(
+            "{} is missing, so {} cannot start",
+            kernel.initramfs.display(),
+            kernel.image.display()
+        )];
     }
-    for kernel in kernels {
-        if !kernel.initramfs.contains(&kernel.main_initramfs) {
-            failures.push(format!(
-                "{} is missing, so {} cannot start",
-                kernel.main_initramfs.display(),
-                kernel.image.display()
-            ));
-        }
-        let version = match version_of(system, &kernel.image) {
-            Ok(version) => version,
-            Err(failure) => {
-                failures.push(failure);
-                continue;
-            }
-        };
-        failures.extend(kernel.initramfs.iter().filter_map(|initramfs| {
-            boot_image_failure(system, initramfs, &version, &kernel.image)
-        }));
+    match version_of(system, &kernel.image) {
+        Ok(version) => boot_image_failure(system, &kernel.initramfs, &version, &kernel.image)
+            .into_iter()
+            .collect(),
+        Err(failure) => vec![failure],
     }
-    failures
 }
 
 /// Checks that the "Previous system" entry would start `previous`: its boot image holds
@@ -299,50 +311,28 @@ fn device_exists(system: &dyn System, source: &str) -> Option<bool> {
     )
 }
 
-/// Checks that the `root=` option of every entry in `options` names a disk that exists.
-pub fn root_failures(system: &dyn System, options: Option<&[String]>) -> Vec<String> {
-    let Some(options) = options else {
-        return vec![format!(
-            "{REFIND_LINUX_CONFIG} is missing, so rEFInd starts Linux without its root filesystem"
-        )];
+/// Checks that the `root=` option of `cmdline`, the options of `/etc/kernel/cmdline`, names
+/// a disk that exists.
+pub fn root_failure(system: &dyn System, cmdline: &str) -> Option<String> {
+    let Some(root) = option_value(cmdline, "root") else {
+        return Some(format!("{KERNEL_CMDLINE} has no root= option"));
     };
-    if options.is_empty() {
-        return vec![format!("{REFIND_LINUX_CONFIG} has no boot entry")];
+    match device_exists(system, root) {
+        Some(true) => None,
+        Some(false) => Some(format!(
+            "{KERNEL_CMDLINE} boots root={root}, a disk that does not exist"
+        )),
+        None => Some(format!(
+            "{KERNEL_CMDLINE} boots root={root}, which the guard cannot check"
+        )),
     }
-    let mut failures = Vec::new();
-    let mut checked: Vec<&str> = Vec::new();
-    for entry in options {
-        let Some(root) = option_value(entry, "root") else {
-            failures.push(format!(
-                "an entry of {REFIND_LINUX_CONFIG} has no root= option: {entry}"
-            ));
-            continue;
-        };
-        if checked.contains(&root) {
-            continue;
-        }
-        checked.push(root);
-        match device_exists(system, root) {
-            Some(true) => {}
-            Some(false) => failures.push(format!(
-                "{REFIND_LINUX_CONFIG} boots root={root}, a disk that does not exist"
-            )),
-            None => failures.push(format!(
-                "{REFIND_LINUX_CONFIG} boots root={root}, which the guard cannot check"
-            )),
-        }
-    }
-    failures
 }
 
-/// Checks that rEFInd itself is on the EFI system partition.
-pub fn refind_failures(system: &dyn System, boot: &BootFiles) -> Vec<String> {
-    let refind = boot.refind_dir.join("refind_x64.efi");
-    if system.exists(&refind) {
-        Vec::new()
-    } else {
-        vec![format!("{} is missing", refind.display())]
-    }
+/// Checks that systemd-boot is on the EFI system partition.
+pub fn loader_failure(boot: &BootFiles) -> Option<String> {
+    boot.loader
+        .is_none()
+        .then(|| format!("systemd-boot is missing from {}", boot.esp.display()))
 }
 
 /// Whether `/proc/cmdline` says the system started from a snapshot.
@@ -373,28 +363,32 @@ mod tests {
 
     #[test]
     fn sbctl_status_enforces_once_its_keys_are_enrolled() {
-        let status = |installed, setup, secure| {
+        let status = |setup, secure| {
             format!(
-                "{{\"installed\":{installed},\"guid\":\"x\",\"setup_mode\":{setup},\"secure_boot\":{secure},\"vendors\":[],\"firmware_quirks\":[]}}"
+                "{{\"installed\":true,\"guid\":\"x\",\"setup_mode\":{setup},\"secure_boot\":{secure},\"vendors\":[],\"firmware_quirks\":[]}}"
             )
         };
-        assert!(sbctl_enforces(&status(true, false, true)));
+        assert!(sbctl_enforces(&status(false, true), true));
         // Keys enrolled during the install: Secure Boot starts with the next boot.
-        assert!(sbctl_enforces(&status(true, false, false)));
+        assert!(sbctl_enforces(&status(false, false), true));
         // Firmware still in Setup Mode: nothing is enforced yet.
-        assert!(!sbctl_enforces(&status(true, true, false)));
-        assert!(!sbctl_enforces(&status(false, false, false)));
+        assert!(!sbctl_enforces(&status(true, false), true));
+        // The folder of the keys exists, and holds only the certificate of the signed kernel.
+        assert!(!sbctl_enforces(&status(false, false), false));
     }
 
     #[test]
     fn signature_reads_sbctl_verify_json() {
         let output = r#"[
-  { "file_name": "/efi/EFI/refind/refind_x64.efi", "is_signed": 1 },
+  { "file_name": "/efi/EFI/systemd/systemd-bootx64.efi", "is_signed": 1 },
   { "file_name": "/boot/vmlinuz-linux", "is_signed": 0 },
   { "file_name": "/efi/EFI/tools/gone.efi", "is_signed": -1 }
 ]"#;
         let check = |file: &str| signature(output, Path::new(file));
-        assert_eq!(check("/efi/EFI/refind/refind_x64.efi"), Signature::Signed);
+        assert_eq!(
+            check("/efi/EFI/systemd/systemd-bootx64.efi"),
+            Signature::Signed
+        );
         assert_eq!(check("/boot/vmlinuz-linux"), Signature::Unsigned);
         assert_eq!(check("/efi/EFI/tools/gone.efi"), Signature::Missing);
         assert_eq!(check("/efi/EFI/other.efi"), Signature::NotListed);

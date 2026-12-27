@@ -3,6 +3,7 @@
 //! records where in the `HibernateLocation` firmware variable, which the initramfs reads to
 //! resume, so no `resume=` kernel option is needed. On an encrypted system, the initramfs
 //! opens the home volume before it resumes, because `/etc/crypttab.initramfs` lists it.
+//! A system with the signed kernel gets none of it: that kernel refuses to hibernate.
 //!
 //! The unit is under `dotfiles/assets/hibernation`, installed at the same path under `/`.
 use std::path::{Path, PathBuf};
@@ -12,8 +13,9 @@ use typed_fs_rs::{EmbeddedDirectory, EmbeddedFile};
 use xshell::cmd;
 
 use crate::{
-    Context, Footprint, Module, ModuleResult, Need, ServiceScope,
+    Context, Footprint, Kernel, Module, ModuleResult, Need, ServiceScope,
     boot_config::images_without,
+    kernel::is_signed,
     support::{read_system_bytes, read_system_file},
 };
 
@@ -130,7 +132,7 @@ impl Module for Hibernation {
     }
 
     fn needs(&self) -> &'static [Need] {
-        &[Need::Hard("base")]
+        &[Need::Hard("base"), Need::Soft(Kernel::NAME)]
     }
 
     fn footprint(&self, _ctx: &Context) -> Footprint {
@@ -141,6 +143,10 @@ impl Module for Hibernation {
     }
 
     fn install(&self, ctx: &Context) -> ModuleResult {
+        if is_signed(ctx)? {
+            ctx.note("The signed kernel refuses to hibernate, so it gets no swap file for it");
+            return Ok(());
+        }
         if !home_is_ext4(ctx)? {
             return ctx.missing_part(NO_HOME, "the hibernation swap file");
         }
@@ -171,6 +177,9 @@ impl Module for Hibernation {
     }
 
     fn verify(&self, ctx: &Context) -> ModuleResult {
+        if is_signed(ctx)? {
+            return Ok(());
+        }
         if !home_is_ext4(ctx)? {
             return ctx.missing_part(NO_HOME, "the hibernation check");
         }

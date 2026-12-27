@@ -288,28 +288,6 @@ assert(frame[1].value == 4 and frame[2].value == -4)
 }
 
 #[test]
-fn the_refind_theme_keeps_its_historical_minimal_layout() {
-    let root = dotfiles().join("assets/refind/refind");
-    assert!(has_line(root.join("global.conf"), "enable_mouse true"));
-    let theme = root.join("themes/black-pink/theme.conf");
-    assert!(has_line(&theme, "banner themes/black-pink/banner.png"));
-    assert!(has_line(
-        &theme,
-        "hideui hints,label,singleuser,arrows,badges"
-    ));
-    for line in lines(&theme) {
-        assert!(
-            !line.starts_with("icons_dir") && !line.starts_with("showtools"),
-            "the theme overrides built-in icons or tools: {line}"
-        );
-    }
-    assert!(
-        !root.join("themes/black-pink/icons").exists(),
-        "the theme ships custom icons"
-    );
-}
-
-#[test]
 fn the_user_services_are_valid() {
     let scratch = Scratch::new("units");
     let unit = |package: &str, name: &str| {

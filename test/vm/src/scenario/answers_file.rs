@@ -51,16 +51,33 @@ impl DiskChoice {
     }
 }
 
-/// The answers of the security screen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Security {
+/// The answers of the boot screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BootAnswers {
+    pub choice: BootChoice,
     pub secure_boot: bool,
-    pub encryption: bool,
 }
 
-/// The answers file for an install with `disk`, the `security` answers, the test account, and
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BootChoice {
+    Gaming,
+    Encrypted,
+    Classic,
+}
+
+impl BootChoice {
+    fn name(self) -> &'static str {
+        match self {
+            BootChoice::Gaming => "gaming",
+            BootChoice::Encrypted => "encrypted",
+            BootChoice::Classic => "classic",
+        }
+    }
+}
+
+/// The answers file for an install with `disk`, the `boot` answers, the test account, and
 /// `authorized_key` as the only key that the new user accepts.
-pub fn answers_file(disk: &DiskChoice, authorized_key: &str, security: Security) -> String {
+pub fn answers_file(disk: &DiskChoice, authorized_key: &str, boot: BootAnswers) -> String {
     let mut text = String::new();
     push(&mut text, "keyboard", string("us"));
     push(&mut text, "language", string("en_US.UTF-8"));
@@ -107,9 +124,9 @@ pub fn answers_file(disk: &DiskChoice, authorized_key: &str, security: Security)
         }
     }
 
-    text.push_str("\n[security]\n");
-    push(&mut text, "secure_boot", security.secure_boot.to_string());
-    push(&mut text, "encryption", security.encryption.to_string());
+    text.push_str("\n[boot]\n");
+    push(&mut text, "choice", string(boot.choice.name()));
+    push(&mut text, "secure_boot", boot.secure_boot.to_string());
 
     text.push_str("\n[user]\n");
     push(&mut text, "full_name", string("Tester"));
@@ -156,6 +173,10 @@ mod tests {
     use super::*;
     use crate::answers::{Answers, Response};
 
+    const CLASSIC: BootAnswers = BootAnswers {
+        choice: BootChoice::Classic,
+        secure_boot: false,
+    };
     const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample inayos-vm";
 
     #[test]
@@ -166,7 +187,7 @@ mod tests {
                 system_size_gib: 40,
             },
             KEY,
-            Security::default(),
+            CLASSIC,
         );
         assert_eq!(
             text,
@@ -179,9 +200,9 @@ mod tests {
                  choice = \"wipe-disk\"\n\
                  device = \"/dev/vda\"\n\
                  system_size_gib = 40\n\
-                 \n[security]\n\
+                 \n[boot]\n\
+                 choice = \"classic\"\n\
                  secure_boot = false\n\
-                 encryption = false\n\
                  \n[user]\n\
                  full_name = \"Tester\"\n\
                  username = \"tester\"\n\
@@ -207,7 +228,7 @@ mod tests {
                 home_partition: "/dev/vda3",
             },
             KEY,
-            Security::default(),
+            CLASSIC,
         );
         assert!(reinstall.contains(
             "[disk]\nchoice = \"reinstall-keep-home\"\ndevice = \"/dev/vda\"\n\
@@ -222,7 +243,7 @@ mod tests {
                 home_partition: "/dev/vda2",
             },
             KEY,
-            Security::default(),
+            CLASSIC,
         );
         assert!(shrink.contains(
             "[disk]\nchoice = \"shrink-ext4-keep-home\"\ndevice = \"/dev/vda\"\n\
@@ -235,40 +256,14 @@ mod tests {
         let text = answers_file(
             &DiskChoice::BesideWindows { device: "/dev/sda" },
             KEY,
-            Security::default(),
+            CLASSIC,
         );
         assert!(
             text.contains(
-                "\n[disk]\nchoice = \"beside-windows\"\ndevice = \"/dev/sda\"\n\n[security]\n"
+                "\n[disk]\nchoice = \"beside-windows\"\ndevice = \"/dev/sda\"\n\n[boot]\n"
             ),
             "{text}"
         );
-    }
-
-    #[test]
-    fn the_security_answers_turn_secure_boot_and_encryption_on_separately() {
-        let disk = DiskChoice::WipeDisk {
-            device: "/dev/vda",
-            system_size_gib: 40,
-        };
-        let secure_boot = answers_file(
-            &disk,
-            KEY,
-            Security {
-                secure_boot: true,
-                encryption: false,
-            },
-        );
-        assert!(secure_boot.contains("\n[security]\nsecure_boot = true\nencryption = false\n"));
-        let encrypted = answers_file(
-            &disk,
-            KEY,
-            Security {
-                secure_boot: true,
-                encryption: true,
-            },
-        );
-        assert!(encrypted.contains("\n[security]\nsecure_boot = true\nencryption = true\n"));
     }
 
     #[test]

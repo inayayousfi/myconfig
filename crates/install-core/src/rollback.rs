@@ -1,10 +1,10 @@
 //! The rollback from the repair workspace: puts an InayOS system back to one of its snapper
 //! snapshots, kernel included. The system subvolume `@` becomes `@rollback-<time>`, and a
-//! writable snapshot of `@snapshots/<n>/snapshot` becomes the new `@`. `/boot` lives inside
-//! `@`, so a plain system then starts the snapshot's kernel. An encrypted system starts a
-//! unified kernel image on the EFI partition, so the rollback builds it again from the new
-//! `@` with `mkinitcpio -P` in a chroot, and signs it with `sbctl sign-all` when the
-//! system has Secure Boot keys.
+//! writable snapshot of `@snapshots/<n>/snapshot` becomes the new `@`. The machine starts a
+//! kernel that the boot guard copied to the EFI partition, so the rollback runs the guard of
+//! the new `@` in a chroot, which copies the snapshot's kernel there. An encrypted system
+//! starts a unified kernel image, so the rollback first builds it again with `mkinitcpio -P`,
+//! and signs it with `sbctl sign-all` when the system has Secure Boot keys.
 //!
 //! A snapshot from before the system had its Secure Boot keys, or, on an encrypted system,
 //! from before its unified kernel image preset, would not start, so the rollback refuses it
@@ -17,13 +17,13 @@ use std::path::{Path, PathBuf};
 use crate::{
     Error, Sink, hibernation,
     host::{Command, Host},
-    install::machine::Machine,
-    inventory, parse, windows,
+    install::{configuration::GUARD_BINARY, machine::Machine},
+    inventory, parse,
 };
 
 /// Where the rollback mounts the top level of the Btrfs system filesystem.
 const TOP: &str = "/run/inayos-rollback/top";
-/// Where the rollback mounts the new `@` for the chroot of an encrypted system.
+/// Where the rollback mounts the new `@` for its chroot.
 const ROOT: &str = "/run/inayos-rollback/root";
 /// The mapper names of the volumes the rollback opens. They differ from the installer's,
 /// so the two never meet.
@@ -32,15 +32,18 @@ const HOME_NAME: &str = "inayos-rollback-home";
 const SYSTEM_LABEL: &str = "inayos-system";
 const SNAPSHOTS: &str = "@snapshots";
 const SYSTEM_SUBVOLUME: &str = "@";
-/// sbctl's keys in the system: a system that has them is signed for Secure Boot.
-const SBCTL_KEYS: &str = "var/lib/sbctl/keys";
+/// The machine's signing key in the system: a system that has them is signed for Secure Boot.
+const MACHINE_KEY: &str = "var/lib/sbctl/keys/db/db.key";
 /// The mkinitcpio preset of the kernel, in the system.
 const PRESET: &str = "etc/mkinitcpio.d/linux.preset";
 /// The unified kernel image that the InayOS preset builds, in the chroot.
-const UKI: &str = "efi/EFI/Linux/inayos-linux.efi";
+const UKI: &str = "efi/EFI/inayos/normal.efi";
 /// The copy of the image from before the rollback, in the chroot, until the rollback ends.
-/// It does not end in `.efi`, so neither rEFInd nor sbctl takes it for an image.
-const UKI_BEFORE: &str = "efi/EFI/Linux/inayos-linux.efi.before-rollback";
+/// It does not end in `.efi`, so sbctl does not take it for an image.
+const UKI_BEFORE: &str = "efi/EFI/inayos/normal.efi.before-rollback";
+
+/// The start entry of a system that the boot guard refuses, in the chroot.
+const REFUSED_ENTRY: &str = "efi/loader/entries/inayos+0.conf";
 
 /// An InayOS system on a disk of the machine.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,12 +118,19 @@ pub enum RollbackError {
         undo: Box<Error>,
         kept: String,
     },
+    /// The rollback was undone, and only the start entry of the system could not be written
+    /// again.
+    #[error(
+        "{error}; the rollback was undone, but writing the start of the system again failed: \
+         {undo}. If the system does not start, run `inayos-guard check-update --changed` in a chroot of it"
+    )]
+    EntryLost { error: String, undo: Box<Error> },
     /// The new boot image is built but not signed, so Secure Boot refuses it.
     #[error(
         "{error}; @ holds the snapshot and its unified kernel image is built, but not signed, \
          so Secure Boot refuses it: run `sbctl sign-all` in a chroot of it. The system from \
          before is the subvolume {kept}, and its boot image is \
-         /efi/EFI/Linux/inayos-linux.efi.before-rollback"
+         /efi/EFI/inayos/normal.efi.before-rollback"
     )]
     Unsigned { error: Box<Error>, kept: String },
 }
@@ -157,11 +167,7 @@ pub fn find(host: &dyn Host, sink: &dyn Sink) -> Result<Vec<InstalledSystem>, Ro
                 disk: disk.path.clone(),
                 system: system.path.clone(),
                 home: labeled(inventory::HOME_LABEL).map(|part| part.path.clone()),
-                efi: disk
-                    .children
-                    .iter()
-                    .find(|part| part.parttype == windows::EFI_TYPE && part.fstype == "vfat")
-                    .map(|part| part.path.clone()),
+                efi: inventory::efi_partition(disk).map(|part| part.path.clone()),
                 encrypted: system.fstype == "crypto_LUKS",
             })
         })
@@ -314,7 +320,7 @@ impl Opened<'_> {
         }
         // The current system decides: sbctl's keys are in `@`, and the firmware that
         // enrolled them refuses an unsigned kernel.
-        let signed = self.m.is_dir(&self.top(SYSTEM_SUBVOLUME).join(SBCTL_KEYS));
+        let signed = self.m.exists(&self.top(SYSTEM_SUBVOLUME).join(MACHINE_KEY));
         if let Some(reason) = self.unsuitable(&snapshot, signed) {
             return Err(RollbackError::Unsuitable { number, reason });
         }
@@ -345,16 +351,14 @@ impl Opened<'_> {
         if let Err(error) = self.drop_subvolume_ids(&snapshot) {
             return Err(self.undo(error, &kept, true));
         }
-        if self.system.encrypted {
-            self.rebuild_boot_image(&kept, signed)?;
-        }
+        self.make_it_start(&kept, signed)?;
         Ok(RolledBack { kept })
     }
 
     /// Why `snapshot` would not start this machine, when it would not. `signed` says
     /// whether the current system has Secure Boot keys.
     fn unsuitable(&self, snapshot: &Path, signed: bool) -> Option<&'static str> {
-        if signed && !self.m.is_dir(&snapshot.join(SBCTL_KEYS)) {
+        if signed && !self.m.exists(&snapshot.join(MACHINE_KEY)) {
             return Some(
                 "it is from before Secure Boot was set up, so its kernel is not signed and the \
                  firmware refuses it",
@@ -390,10 +394,11 @@ impl Opened<'_> {
         Ok(())
     }
 
-    /// Builds the unified kernel image again from the new `@`, and signs it when `signed`.
-    /// The image from before stays aside until the new one is built, and comes back when
-    /// the rollback is undone.
-    fn rebuild_boot_image(&self, kept: &str, signed: bool) -> Result<(), RollbackError> {
+    /// Makes the machine start the new `@`: builds an encrypted system's unified kernel image
+    /// again, signs it when `signed`, and lets the snapshot's own boot guard put what starts
+    /// on the EFI system partition. The image from before stays aside until all of it worked,
+    /// and comes back when the rollback is undone.
+    fn make_it_start(&self, kept: &str, signed: bool) -> Result<(), RollbackError> {
         let Some(efi) = &self.system.efi else {
             return Err(self.undo(
                 Error::MissingPartition {
@@ -403,22 +408,17 @@ impl Opened<'_> {
                 true,
             ));
         };
-        self.m
-            .sink
-            .step("Building the boot image of the snapshot's kernel");
         let root = Path::new(ROOT);
         let (image, before) = (root.join(UKI), root.join(UKI_BEFORE));
         let mut set_aside = false;
         let built = (|| -> Result<(), Error> {
-            self.m.create_dir(root, 0o700)?;
-            self.m.run(Command::action("mount").args([
-                "-o",
-                "subvol=@",
-                self.filesystem.as_str(),
-                ROOT,
-            ]))?;
+            self.mount_root(efi)?;
+            if !self.system.encrypted {
+                return Ok(());
+            }
             self.m
-                .run(Command::action("mount").args([efi.as_str(), &format!("{ROOT}/efi")]))?;
+                .sink
+                .step("Building the boot image of the snapshot's kernel");
             if self.m.exists(&image) {
                 self.m.copy(&image, &before, 0o644)?;
                 set_aside = true;
@@ -428,23 +428,9 @@ impl Opened<'_> {
             Ok(())
         })();
         if let Err(error) = built {
-            let restored = (|| -> Result<(), Error> {
-                if set_aside {
-                    self.m.copy(&before, &image, 0o644)?;
-                    self.m.remove_file(&before)?;
-                }
-                self.unmount_root()
-            })();
-            if let Err(undo) = restored {
-                return Err(RollbackError::Unfinished {
-                    error: Box::new(error),
-                    undo: Box::new(undo),
-                    kept: kept.to_owned(),
-                });
-            }
-            return Err(self.undo(error, kept, true));
+            return Err(self.undo_start(error, kept, set_aside, false));
         }
-        if signed {
+        if self.system.encrypted && signed {
             self.m.sink.step("Signing the boot files for Secure Boot");
             if let Err(error) = self
                 .m
@@ -456,6 +442,9 @@ impl Opened<'_> {
                 });
             }
         }
+        if let Err(error) = self.write_start_entry() {
+            return Err(self.undo_start(error, kept, set_aside, true));
+        }
         if set_aside && let Err(error) = self.m.remove_file(&before) {
             self.m
                 .sink
@@ -463,6 +452,80 @@ impl Opened<'_> {
         }
         // `close` unmounts the chroot.
         Ok(())
+    }
+
+    /// Mounts `@` with what its boot guard reads: the snapshots and the EFI system partition.
+    fn mount_root(&self, efi: &str) -> Result<(), Error> {
+        self.m.create_dir(Path::new(ROOT), 0o700)?;
+        for (subvolume, place) in [
+            (SYSTEM_SUBVOLUME, ROOT.to_owned()),
+            (SNAPSHOTS, format!("{ROOT}/.snapshots")),
+        ] {
+            self.m.run(Command::action("mount").args([
+                "-o",
+                &format!("subvol={subvolume}"),
+                self.filesystem.as_str(),
+                &place,
+            ]))?;
+        }
+        self.m
+            .run(Command::action("mount").args([efi, &format!("{ROOT}/efi")]))?;
+        Ok(())
+    }
+
+    /// Runs the boot guard of the mounted `@`. It succeeds even when it finds that the system
+    /// cannot start, and then names the entry so that systemd-boot passes over it.
+    fn write_start_entry(&self) -> Result<(), Error> {
+        self.m
+            .sink
+            .step("Writing the start of the system with the boot guard");
+        self.m.run(Command::action("arch-chroot").args([
+            ROOT,
+            GUARD_BINARY,
+            "check-update",
+            "--changed",
+        ]))?;
+        if self.m.exists(&Path::new(ROOT).join(REFUSED_ENTRY)) {
+            return Err(Error::SnapshotRefused);
+        }
+        Ok(())
+    }
+
+    /// Undoes the rollback after `error`, with the image that was `set_aside`. `entry` says
+    /// whether the boot guard already ran, so the kept system's own must run again.
+    fn undo_start(&self, error: Error, kept: &str, set_aside: bool, entry: bool) -> RollbackError {
+        let (image, before) = (Path::new(ROOT).join(UKI), Path::new(ROOT).join(UKI_BEFORE));
+        let unfinished = |error: Error, undo: Error| RollbackError::Unfinished {
+            error: Box::new(error),
+            undo: Box::new(undo),
+            kept: kept.to_owned(),
+        };
+        let restored = (|| -> Result<(), Error> {
+            if set_aside {
+                self.m.copy(&before, &image, 0o644)?;
+                self.m.remove_file(&before)?;
+            }
+            self.unmount_root()
+        })();
+        if let Err(undo) = restored {
+            return unfinished(error, undo);
+        }
+        let undone = self.undo(error, kept, true);
+        let (true, RollbackError::Undone(error), Some(efi)) = (entry, &undone, &self.system.efi)
+        else {
+            return undone;
+        };
+        let rewritten = self
+            .mount_root(efi)
+            .and_then(|()| self.write_start_entry())
+            .and_then(|()| self.unmount_root());
+        match rewritten {
+            Ok(()) => undone,
+            Err(undo) => RollbackError::EntryLost {
+                error: error.to_string(),
+                undo: Box::new(undo),
+            },
+        }
     }
 
     fn unmount_root(&self) -> Result<(), Error> {

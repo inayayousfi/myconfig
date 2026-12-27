@@ -1,16 +1,16 @@
 //! Edits of the initramfs hooks in `/etc/mkinitcpio.conf` and the kernel options in
-//! `/boot/refind_linux.conf` and `/etc/kernel/cmdline`, and the check of what the initramfs
-//! images hold, shared by the modules that change the boot.
+//! `/etc/kernel/cmdline`, and the check of what the initramfs images hold, shared by the
+//! modules that change the boot.
 use std::path::Path;
 
 use xshell::cmd;
 
-use crate::{Context, ModuleResult, Setting};
+use crate::{Context, ModuleResult, Setting, support::read_system_file};
 
 pub(crate) const MKINITCPIO_CONFIG: &str = "/etc/mkinitcpio.conf";
-pub(crate) const REFIND_LINUX_CONFIG: &str = "/boot/refind_linux.conf";
-/// The kernel options that mkinitcpio puts into a unified kernel image. The InayOS installer
-/// writes it on an encrypted system.
+/// The kernel options of the system. The boot guard starts the kernel with them, and
+/// mkinitcpio puts them into the unified kernel image of an encrypted system, where the
+/// InayOS installer writes the file.
 pub(crate) const KERNEL_CMDLINE: &str = "/etc/kernel/cmdline";
 
 /// The initramfs images in /boot whose files lack `program`, a path inside the image such
@@ -35,26 +35,110 @@ pub(crate) fn images_without(ctx: &Context, program: &str) -> ModuleResult<Vec<S
     Ok(missing)
 }
 
-/// `cmdline`, the one line of kernel options of `/etc/kernel/cmdline`, with `quiet` and
-/// `options`, each of which replaces an earlier value of the same option.
-pub(crate) fn cmdline_with(cmdline: &str, options: &[String]) -> String {
-    let names: Vec<&str> = options
+/// Where the InayOS installer mounts the EFI system partition.
+const ESP: &str = "/efi";
+
+/// The mount point of the EFI system partition, or `None` when it is not mounted there.
+pub(crate) fn esp(ctx: &Context) -> ModuleResult<Option<&'static Path>> {
+    let (mounted, filesystem) = ctx.read_unchecked(cmd!(
+        ctx.shell,
+        "findmnt --noheadings --output FSTYPE --mountpoint {ESP}"
+    ))?;
+    // The partition can be mounted twice at the same place inside `arch-chroot`, so findmnt
+    // can list one line per mount.
+    let fat = filesystem.lines().any(|line| line.trim() == "vfat");
+    Ok((mounted && fat).then_some(Path::new(ESP)))
+}
+
+/// The kernel options that mount the root filesystem of `entry`, the root line of
+/// `/etc/fstab` as `findmnt --raw --output SOURCE,FSTYPE,OPTIONS` prints it.
+fn root_options(entry: &str) -> ModuleResult<String> {
+    let fields: Vec<&str> = entry.split_whitespace().collect();
+    let [source, filesystem, options] = fields[..] else {
+        return Err(format!("could not read the root entry of /etc/fstab: {entry}").into());
+    };
+    // A device name such as /dev/sda2 can name another disk after a disk is added.
+    if !source.starts_with("UUID=") && !source.starts_with("PARTUUID=") {
+        return Err(
+            format!("the root entry of /etc/fstab names {source}, not a UUID or PARTUUID").into(),
+        );
+    }
+    let mut kernel = vec![format!("root={source}"), "rw".to_owned()];
+    if filesystem == "btrfs"
+        && let Some(subvolume) = options
+            .split(',')
+            .find_map(|option| option.strip_prefix("subvol="))
+    {
+        kernel.push(format!("rootflags=subvol={subvolume}"));
+    }
+    Ok(kernel.join(" "))
+}
+
+/// The kernel options that mount the root of `/etc/fstab`, as the line of a new
+/// `/etc/kernel/cmdline`.
+pub(crate) fn root_cmdline(ctx: &Context) -> ModuleResult<String> {
+    let entry = ctx.read(cmd!(
+        ctx.shell,
+        "findmnt --fstab --noheadings --raw --output SOURCE,FSTYPE,OPTIONS --mountpoint /"
+    ))?;
+    let options = root_options(entry.lines().next().unwrap_or_default())?;
+    Ok(format!("{options}\n"))
+}
+
+/// Puts `options` into `/etc/kernel/cmdline`, and reports whether it changed. Each one is
+/// its own recorded setting, so removing a module leaves the options of the others.
+pub(crate) fn set_kernel_options(ctx: &Context, options: &[String]) -> ModuleResult<bool> {
+    let changed = !missing_kernel_options(ctx, options)?.is_empty();
+    for option in options {
+        let (name, value) = name_and_value(option);
+        let setting = Setting::KernelOption {
+            name: name.to_owned(),
+        };
+        ctx.set(setting, value)?;
+    }
+    Ok(changed)
+}
+
+/// Those of `options` that `/etc/kernel/cmdline` lacks.
+pub(crate) fn missing_kernel_options(
+    ctx: &Context,
+    options: &[String],
+) -> ModuleResult<Vec<String>> {
+    let cmdline = read_system_file(ctx, KERNEL_CMDLINE)?.unwrap_or_default();
+    let present: Vec<&str> = cmdline.split_whitespace().collect();
+    Ok(options
         .iter()
-        .map(|option| {
-            option
-                .split_once('=')
-                .map_or(option.as_str(), |(name, _)| name)
-        })
-        .collect();
-    let mut kept: Vec<&str> = cmdline
+        .filter(|option| !present.contains(&option.as_str()))
+        .cloned()
+        .collect())
+}
+
+fn name_and_value(option: &str) -> (&str, &str) {
+    option.split_once('=').unwrap_or((option, ""))
+}
+
+/// The value of the option `name` in `cmdline`, the one line of `/etc/kernel/cmdline`.
+pub(crate) fn option_in(cmdline: &str, name: &str) -> Option<String> {
+    cmdline
         .split_whitespace()
-        .filter(|option| {
-            let name = option.split_once('=').map_or(*option, |(name, _)| name);
-            !names.contains(&name)
-        })
+        .map(name_and_value)
+        .find(|(other, _)| *other == name)
+        .map(|(_, value)| value.to_owned())
+}
+
+pub(crate) fn without_option(cmdline: &str, name: &str) -> String {
+    let kept: Vec<&str> = cmdline
+        .split_whitespace()
+        .filter(|option| name_and_value(option).0 != name)
         .collect();
-    kept.extend(options.iter().map(String::as_str));
     format!("{}\n", kept.join(" "))
+}
+
+/// `cmdline` with the option `name` at its end, in place of an earlier value of it.
+pub(crate) fn with_option(cmdline: &str, name: &str, value: &str) -> String {
+    let kept = without_option(cmdline, name);
+    let separator = if value.is_empty() { "" } else { "=" };
+    format!("{} {name}{separator}{value}\n", kept.trim_end())
 }
 
 fn hook_setting(hook: &str) -> Setting {
@@ -144,91 +228,34 @@ pub(crate) fn with_hook_after(config: &str, hook: &str, after: &str) -> ModuleRe
     }))
 }
 
-/// Applies `edit` to the kernel options of each boot entry, with the entry's index.
-/// An entry is a line with a quoted title and quoted options; comments stay as they are.
-fn edit_entries(config: &str, edit: impl Fn(usize, &str) -> String) -> String {
-    let mut index = 0;
-    config
-        .split_inclusive('\n')
-        .map(|line| {
-            let body = line.trim_end_matches('\n');
-            let trimmed = body.trim_start();
-            let mut fields: Vec<&str> = body.split('"').collect();
-            if trimmed.is_empty() || trimmed.starts_with('#') || fields.len() < 5 {
-                return line.to_owned();
-            }
-            let options = edit(index, fields[3]);
-            index += 1;
-            fields[3] = &options;
-            format!("{}{}", fields.join("\""), &line[body.len()..])
-        })
-        .collect()
-}
-
-/// The kernel options of each boot entry, in the same lines `edit_entries` edits.
-pub(crate) fn entry_options(config: &str) -> Vec<String> {
-    let options = std::cell::RefCell::new(Vec::new());
-    edit_entries(config, |_, entry| {
-        options.borrow_mut().push(entry.to_owned());
-        entry.to_owned()
-    });
-    options.into_inner()
-}
-
-/// Passes `quiet` on the first boot entry only, so the other entries keep the kernel
-/// messages for diagnosis.
-pub(crate) fn with_quiet_default(config: &str) -> String {
-    edit_entries(config, |index, options| {
-        if index > 0 || options.split_whitespace().any(|option| option == "quiet") {
-            options.to_owned()
-        } else if options.is_empty() {
-            "quiet".to_owned()
-        } else {
-            format!("quiet {options}")
-        }
-    })
-}
-
-/// Sets the console colors in every boot entry: each of `colors` is a kernel option such
-/// as `vt.default_red=0,248,...`, which replaces any earlier value of the same option.
-pub(crate) fn with_console_colors(config: &str, colors: &[String]) -> String {
-    let names: Vec<&str> = colors
-        .iter()
-        .filter_map(|option| option.split_once('=').map(|(name, _)| name))
-        .collect();
-    edit_entries(config, |_, options| {
-        options
-            .split_whitespace()
-            .filter(|option| {
-                !names
-                    .iter()
-                    .any(|name| option.split_once('=').map(|(key, _)| key) == Some(name))
-            })
-            .chain(colors.iter().map(String::as_str))
-            .collect::<Vec<_>>()
-            .join(" ")
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const HOOKS: &str = "# vim:set ft=sh\nMODULES=()\nHOOKS=(base systemd autodetect microcode kms modconf block keyboard sd-vconsole plymouth filesystems fsck)\n";
-    const ENTRIES: &str = "\"Boot with standard options\"    \"quiet nowatchdog splash rw root=UUID=31f4 resume=UUID=31f4\"\n\"Boot to single-user mode\"    \"quiet nowatchdog splash rw root=UUID=31f4\" single\n# \"Commented\" \"quiet\"\n\"Boot with minimal options\"   \"ro root=/dev/nvme0n1p2\"\n";
 
     #[test]
     fn options_join_the_kernel_command_line_once_and_replace_earlier_values() {
-        let options = vec!["quiet".to_owned(), "vt.default_red=1,2".to_owned()];
-        let edited = cmdline_with(
+        let edited = with_option(
             "root=/dev/mapper/system rootflags=subvol=@ rw vt.default_red=9\n",
-            &options,
+            "quiet",
+            "",
         );
+        let edited = with_option(&edited, "vt.default_red", "1,2");
         assert_eq!(
             edited,
             "root=/dev/mapper/system rootflags=subvol=@ rw quiet vt.default_red=1,2\n"
         );
-        assert_eq!(cmdline_with(&edited, &options), edited);
+        assert_eq!(with_option(&edited, "vt.default_red", "1,2"), edited);
+        assert_eq!(
+            option_in(&edited, "root").as_deref(),
+            Some("/dev/mapper/system")
+        );
+        assert_eq!(option_in(&edited, "quiet").as_deref(), Some(""));
+        assert_eq!(
+            without_option(&edited, "quiet"),
+            "root=/dev/mapper/system rootflags=subvol=@ rw vt.default_red=1,2\n"
+        );
     }
 
     #[test]
@@ -262,39 +289,5 @@ mod tests {
             edited
         );
         assert!(with_hook_after(&without, "plymouth", "missing").is_err());
-    }
-
-    #[test]
-    fn only_the_first_entry_becomes_quiet() {
-        let clean = ENTRIES.replace("quiet nowatchdog splash ", "");
-        let quiet = with_quiet_default(&clean);
-        assert_eq!(
-            quiet,
-            "\"Boot with standard options\"    \"quiet rw root=UUID=31f4 resume=UUID=31f4\"\n\"Boot to single-user mode\"    \"rw root=UUID=31f4\" single\n# \"Commented\" \"quiet\"\n\"Boot with minimal options\"   \"ro root=/dev/nvme0n1p2\"\n"
-        );
-        assert_eq!(with_quiet_default(&quiet), quiet);
-    }
-
-    #[test]
-    fn console_colors_join_every_entry_once_and_replace_earlier_values() {
-        let colors = vec![
-            "vt.default_red=1,2".to_owned(),
-            "vt.default_grn=3,4".to_owned(),
-        ];
-        let edited = with_console_colors(
-            &ENTRIES.replace(
-                "rw root=UUID=31f4 resume",
-                "rw vt.default_red=9,9 root=UUID=31f4 resume",
-            ),
-            &colors,
-        );
-        assert_eq!(with_console_colors(&edited, &colors), edited);
-        assert_eq!(
-            edited,
-            "\"Boot with standard options\"    \"quiet nowatchdog splash rw root=UUID=31f4 resume=UUID=31f4 vt.default_red=1,2 vt.default_grn=3,4\"\n\
-             \"Boot to single-user mode\"    \"quiet nowatchdog splash rw root=UUID=31f4 vt.default_red=1,2 vt.default_grn=3,4\" single\n\
-             # \"Commented\" \"quiet\"\n\
-             \"Boot with minimal options\"   \"ro root=/dev/nvme0n1p2 vt.default_red=1,2 vt.default_grn=3,4\"\n"
-        );
     }
 }

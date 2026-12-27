@@ -544,6 +544,15 @@ impl<'a> Context<'a> {
     /// outside the package catalog, and records each missing one before installing it, so
     /// `remove` can uninstall it.
     pub fn install_named_packages(&self, names: &[String]) -> ModuleResult {
+        self.install_named_packages_from(None, names)
+    }
+
+    /// `install_named_packages`, from one pacman repository when several hold the packages.
+    pub fn install_named_packages_from(
+        &self,
+        repository: Option<&str>,
+        names: &[String],
+    ) -> ModuleResult {
         let manager = self.packages();
         let mut missing = Vec::new();
         for name in names {
@@ -556,7 +565,14 @@ impl<'a> Context<'a> {
         if missing.is_empty() {
             return Ok(());
         }
-        manager.install(self, &missing)?;
+        let targets: Vec<PackageSpec> = missing
+            .iter()
+            .map(|spec| match repository {
+                Some(repository) => named_spec(&format!("{repository}/{}", spec.name)),
+                None => *spec,
+            })
+            .collect();
+        manager.install(self, &targets)?;
         for spec in missing {
             if !manager.installed(self, spec)? {
                 manager.still_missing(self, spec)?;

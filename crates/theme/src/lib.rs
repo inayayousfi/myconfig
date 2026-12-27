@@ -1,4 +1,5 @@
-//! The installer's look: InayOS Black and Pink, with large text and large click targets.
+//! The look of the InayOS windows: Black and Pink, with large text and large click targets.
+#![cfg(target_os = "linux")]
 use iced::{
     Background, Border, Color, Font, Theme,
     theme::Palette,

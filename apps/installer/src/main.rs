@@ -21,8 +21,6 @@ mod rollback;
 mod running;
 #[cfg(target_os = "linux")]
 mod screens;
-#[cfg(target_os = "linux")]
-mod theme;
 
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {

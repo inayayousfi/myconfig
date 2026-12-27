@@ -177,8 +177,8 @@ In installer mode:
 - `require_active`, which `verify` uses, checks that the service is enabled instead of running. A module whose further checks need the running service skips them when it returns `Applied::Deferred`.
 - `systemd_manages_services` is true, because the installed system boots with systemd.
 - `on_running_system` skips steps that act on the running system, such as loading a kernel module or reconfiguring the running KWin, and returns `Applied::Deferred`. The installed system does the same from its files when it starts.
-- `on_new_system` runs steps that only the system being built needs, because a running system got that part from its own installer, such as installing rEFInd onto the EFI system partition. In live mode these steps do not run.
-- `missing_part`, which a module calls when a part of the system it builds on is missing, such as `/boot/refind_linux.conf`, fails. In live mode it notes the step that the module skips, and the module goes on.
+- `on_new_system` runs steps that only the system being built needs, because a running system got that part from its own installer, such as installing systemd-boot onto the EFI system partition. In live mode these steps do not run.
+- `missing_part`, which a module calls when a part of the system it builds on is missing, such as the EFI system partition, fails. In live mode it notes the step that the module skips, and the module goes on.
 - `run_with_session_bus` runs the command under its own `dbus-run-session`, with the user's configuration folder, because `gsettings set` saves nothing without a session bus.
 - Questions are answered from the installer's answers file, and nobody can answer the others. sudo must work without a password and keep `SYSTEMD_OFFLINE`, and the run checks both before it starts.
 - The interface reads the user name and home folder from the passwd entry of the running user id, and sets `HOME`, `USER` and `LOGNAME` from it for every command, because `arch-chroot -u` clears the environment.

@@ -7,7 +7,9 @@ use iced::{
 use inayos_install_core::answers::{Secret, Wifi};
 
 use super::{Effect, Field, Focus, Key, Reply, list};
-use crate::{live::Network, theme};
+use inayos_theme as theme;
+
+use crate::live::Network;
 
 const NETWORKS: &str = "networks";
 pub const PASSWORD: &str = "wifi-password";

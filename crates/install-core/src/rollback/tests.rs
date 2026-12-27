@@ -7,8 +7,19 @@ const TPM_SYSTEM: &str =
 const TPM_HOME: &str = "cryptsetup open --readonly --token-only --token-type systemd-tpm2 \
                         /dev/vda3 inayos-rollback-home";
 const MKINITCPIO: &str = "arch-chroot /run/inayos-rollback/root mkinitcpio -P";
+const GUARD: &str =
+    "arch-chroot /run/inayos-rollback/root /usr/bin/inayos-guard check-update --changed";
 const SNAPSHOT: &str = "btrfs subvolume snapshot /run/inayos-rollback/top/@snapshots/7/snapshot \
                         /run/inayos-rollback/top/@";
+
+/// The mounts of the new `@`, whose filesystem is on `device`, for its boot guard.
+fn root_mounts(device: &str) -> [String; 3] {
+    [
+        format!("mount -o subvol=@ {device} /run/inayos-rollback/root"),
+        format!("mount -o subvol=@snapshots {device} /run/inayos-rollback/root/.snapshots"),
+        "mount /dev/vda1 /run/inayos-rollback/root/efi".to_owned(),
+    ]
+}
 
 fn info(number: u32, kind: &str, description: &str) -> String {
     format!(
@@ -57,10 +68,9 @@ fn machine() -> FakeHost {
     host
 }
 
-const PRESET: &str = "default_uki=\"/efi/EFI/Linux/inayos-linux.efi\"\n";
-const IMAGE: &str = "/run/inayos-rollback/root/efi/EFI/Linux/inayos-linux.efi";
-const IMAGE_BEFORE: &str =
-    "/run/inayos-rollback/root/efi/EFI/Linux/inayos-linux.efi.before-rollback";
+const PRESET: &str = "default_uki=\"/efi/EFI/inayos/normal.efi\"\n";
+const IMAGE: &str = "/run/inayos-rollback/root/efi/EFI/inayos/normal.efi";
+const IMAGE_BEFORE: &str = "/run/inayos-rollback/root/efi/EFI/inayos/normal.efi.before-rollback";
 
 /// `machine` for an encrypted system: snapshot 7 holds the InayOS preset, and the EFI
 /// partition holds the current image once the chroot mounts it.
@@ -76,11 +86,16 @@ fn encrypted_machine() -> FakeHost {
 
 /// Gives the current system and snapshot `number` sbctl's keys.
 fn with_keys(host: &FakeHost, numbers: &[u32]) {
-    host.dir("/run/inayos-rollback/top/@/var/lib/sbctl/keys", (0, 0));
+    host.file(
+        "/run/inayos-rollback/top/@/var/lib/sbctl/keys/db/db.key",
+        "key",
+    );
     for number in numbers {
-        host.dir(
-            &format!("/run/inayos-rollback/top/@snapshots/{number}/snapshot/var/lib/sbctl/keys"),
-            (0, 0),
+        host.file(
+            &format!(
+                "/run/inayos-rollback/top/@snapshots/{number}/snapshot/var/lib/sbctl/keys/db/db.key"
+            ),
+            "key",
         );
     }
 }
@@ -147,14 +162,52 @@ fn a_plain_system_gets_the_snapshot_as_its_system_and_keeps_the_old_one() {
         host.text("/run/inayos-rollback/top/@/etc/fstab").as_deref(),
         Some("UUID=1\t/\tbtrfs\trw,compress=zstd:3,subvol=/@\t0\t0\n")
     );
-    assert_eq!(
-        host.actions(),
-        [
-            "mount -o subvolid=5 /dev/vda2 /run/inayos-rollback/top",
-            SNAPSHOT,
-            "umount /run/inayos-rollback/top",
-        ]
+    let mut expected = vec![
+        "mount -o subvolid=5 /dev/vda2 /run/inayos-rollback/top".to_owned(),
+        SNAPSHOT.to_owned(),
+    ];
+    expected.extend(root_mounts("/dev/vda2"));
+    expected.extend([
+        GUARD.to_owned(),
+        "umount /run/inayos-rollback/top".to_owned(),
+    ]);
+    assert_eq!(host.actions(), expected);
+}
+
+#[test]
+fn a_snapshot_that_the_boot_guard_refuses_gives_the_old_system_and_its_start_back() {
+    let host = machine();
+    host.writes_when_run(
+        GUARD,
+        "/run/inayos-rollback/root/efi/loader/entries/inayos+0.conf",
+        "",
     );
+    let sink = FakeSink::default();
+    let opened = open(&host, &sink, &plain(), Unlock::Tpm).unwrap();
+    // The fake guard refuses the old system too, which the message then says.
+    let failed = opened.roll_back(7).unwrap_err();
+    assert!(
+        matches!(&failed, RollbackError::EntryLost { .. }),
+        "{failed}"
+    );
+    assert_eq!(
+        host.text("/run/inayos-rollback/top/@/etc/hostname")
+            .as_deref(),
+        Some("inayos\n")
+    );
+    assert_eq!(
+        host.actions()
+            .iter()
+            .filter(|action| *action == GUARD)
+            .count(),
+        2
+    );
+
+    // A guard that cannot run once leaves the old system with its start.
+    let host = machine();
+    host.respond(GUARD, [exit(3), ok("")]);
+    let opened = open(&host, &sink, &plain(), Unlock::Tpm).unwrap();
+    assert!(matches!(opened.roll_back(7), Err(RollbackError::Undone(_))));
 }
 
 #[test]
@@ -165,20 +218,25 @@ fn an_encrypted_system_gets_a_signed_boot_image_of_the_snapshot() {
     let opened = open(&host, &sink, &encrypted(), Unlock::Tpm).unwrap();
     opened.roll_back(7).unwrap();
     assert!(!host.exists(Path::new(IMAGE_BEFORE)));
-    assert_eq!(
-        host.actions(),
+    let mut expected: Vec<String> = [
+        TPM_HOME,
+        "cryptsetup close inayos-rollback-home",
+        TPM_SYSTEM,
+        "mount -o subvolid=5 /dev/mapper/inayos-rollback-system /run/inayos-rollback/top",
+        SNAPSHOT,
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    expected.extend(root_mounts("/dev/mapper/inayos-rollback-system"));
+    expected.extend(
         [
-            TPM_HOME,
-            "cryptsetup close inayos-rollback-home",
-            TPM_SYSTEM,
-            "mount -o subvolid=5 /dev/mapper/inayos-rollback-system /run/inayos-rollback/top",
-            SNAPSHOT,
-            "mount -o subvol=@ /dev/mapper/inayos-rollback-system /run/inayos-rollback/root",
-            "mount /dev/vda1 /run/inayos-rollback/root/efi",
             MKINITCPIO,
             "arch-chroot /run/inayos-rollback/root sbctl sign-all",
+            GUARD,
         ]
+        .map(str::to_owned),
     );
+    assert_eq!(host.actions(), expected);
 }
 
 #[test]

@@ -35,8 +35,8 @@ pub struct CheckResult {
     pub time: String,
     pub passed: bool,
     pub failures: Vec<String>,
-    /// For `check-update` only: whether rEFInd now starts the "Previous system" entry by
-    /// default. A failure leaves the normal entry the default when no snapshot can start.
+    /// For `check-update` only: whether the previous system starts from now on. A failure
+    /// leaves the normal system starting when no snapshot can start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_system_default: Option<bool>,
     /// On an encrypted system, for `check-boot` and `prepare-firmware-update`: the TPM2
@@ -210,10 +210,10 @@ pub fn describe(status: &Status) -> String {
             text.push_str(&format!("  - {failure}\n"));
         }
         match result.previous_system_default {
-            Some(true) => text.push_str("  rEFInd now starts the Previous system entry by default.\n"),
-            Some(false) if !result.passed => text.push_str(
-                "  No earlier snapshot can start, so rEFInd still starts the normal entry by default.\n",
-            ),
+            Some(true) => text.push_str("  The previous system starts from now on.\n"),
+            Some(false) if !result.passed => {
+                text.push_str("  No earlier snapshot can start, so this system still starts.\n")
+            }
             _ => {}
         }
         for change in &result.changes {
@@ -289,15 +289,15 @@ mod tests {
     }
 
     #[test]
-    fn describe_says_which_entry_refind_starts_after_a_failure() {
+    fn describe_says_which_system_starts_after_a_failure() {
         let mut fallback = result("t", &["bad image"]);
         fallback.previous_system_default = Some(true);
         let text = describe(&Status::default().with(Check::Update, fallback.clone()));
         assert!(text.contains("  - bad image\n"));
-        assert!(text.contains("now starts the Previous system entry"));
+        assert!(text.contains("previous system starts from now on"));
         fallback.previous_system_default = Some(false);
         let text = describe(&Status::default().with(Check::Update, fallback));
-        assert!(text.contains("still starts the normal entry"));
+        assert!(text.contains("this system still starts"));
     }
 
     #[test]

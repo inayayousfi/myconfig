@@ -7,14 +7,15 @@
 //! system without the keyring package, the module first trusts the key that this binary
 //! carries from `packaging/inayos-keyring`, because pacman refuses the repository's
 //! packages until it trusts their signer.
-use std::{fs, path::Path};
+use std::path::Path;
 
 use embedded_dotfiles::{INAYOS_KEY, INAYOS_TRUSTED};
 use xshell::cmd;
 
 use crate::{
     Context, Footprint, Module, ModuleResult, Need, Package,
-    support::{edit_system_file, read_system_file, verify_packages, with_temporary_directory},
+    pacman_key::{keys_missing, record_key_removal, trust_key},
+    support::{edit_system_file, read_system_file, verify_packages},
 };
 
 pub struct InayosRepository;
@@ -34,10 +35,6 @@ const SERVER: &str = "https://github.com/inayayousfi/myconfig/releases/latest/do
 const TRUSTED: &str = "/usr/share/pacman/keyrings/inayos-trusted";
 /// The mark of the committed keyring files while the InayOS signing key does not exist.
 const PLACEHOLDER: &str = "INAYOS-PLACEHOLDER";
-/// Deletes each key it is given that pacman's keyring holds, so it also succeeds when the
-/// keys are already gone.
-const DELETE_KEYS: &str = r#"for key; do sudo pacman-key --list-keys "$key" >/dev/null 2>&1 || continue; sudo pacman-key --delete "$key" || exit 1; done"#;
-
 /// `/etc/pacman.d/inayos.conf`. Database and packages both need a signature from a trusted
 /// key.
 ///
@@ -98,23 +95,6 @@ fn fingerprints(trusted: &str) -> Option<Vec<String>> {
     (!keys.is_empty()).then_some(keys)
 }
 
-/// Whether pacman's keyring lacks one of `keys`.
-fn keys_missing(ctx: &Context, keys: &[String]) -> ModuleResult<bool> {
-    for key in keys {
-        if !ctx.succeeds(cmd!(ctx.shell, "sudo pacman-key --list-keys {key}"))? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// Records the undo that deletes `keys` from pacman's keyring, before they are added.
-fn record_key_removal(ctx: &Context, keys: &[String]) -> ModuleResult {
-    let mut args = vec!["-c", DELETE_KEYS, "sh"];
-    args.extend(keys.iter().map(String::as_str));
-    ctx.record_undo_command(Path::new("/bin/sh"), &args)
-}
-
 /// Adds and locally signs the key this binary carries, so pacman accepts the keyring
 /// package. Fails before any change when this binary carries the placeholder.
 fn trust_embedded_key(ctx: &Context) -> ModuleResult {
@@ -125,19 +105,7 @@ fn trust_embedded_key(ctx: &Context) -> ModuleResult {
                 .into(),
         );
     };
-    if !keys_missing(ctx, &keys)? {
-        return Ok(());
-    }
-    record_key_removal(ctx, &keys)?;
-    with_temporary_directory("inayos-key", |folder| {
-        let key = folder.join("inayos.gpg");
-        fs::write(&key, INAYOS_KEY)?;
-        ctx.run(cmd!(ctx.shell, "sudo pacman-key --add {key}"))?;
-        for fingerprint in &keys {
-            ctx.run(cmd!(ctx.shell, "sudo pacman-key --lsign-key {fingerprint}"))?;
-        }
-        Ok(())
-    })
+    trust_key(ctx, INAYOS_KEY, &keys)
 }
 
 /// Whether the releases are signed with the key that pacman trusts here: this binary

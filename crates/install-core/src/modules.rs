@@ -15,7 +15,7 @@ pub const LOCKED_MODULES: &[&str] = &[
     "drivers",
     "system-tuning",
     "kde-plasma",
-    "refind",
+    "boot-loader",
     "bootvine",
     "kanata",
     "kanata-kde",
@@ -37,9 +37,16 @@ pub const LOCKED_MODULES: &[&str] = &[
 /// is off, so an interface offers it through that answer, not as a module to skip.
 pub const SECURE_BOOT_MODULE: &str = "secure-boot";
 
-/// The module that the encryption answer chooses, offered through that answer like
+/// The module that the encrypted boot choice installs, offered through that choice like
 /// `SECURE_BOOT_MODULE`.
 pub const ENCRYPTION_MODULE: &str = "encryption";
+
+/// The module that the gaming boot choice installs, offered through that choice like
+/// `SECURE_BOOT_MODULE`. Without it, the system keeps Arch's kernel.
+pub const KERNEL_MODULE: &str = "kernel";
+
+/// The module that only helps a machine with a battery.
+pub const BATTERY_MODULE: &str = "battery";
 
 /// One profile module.
 #[derive(Clone, Debug, PartialEq, Eq)]

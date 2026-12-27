@@ -14,6 +14,7 @@ members = [
   "crates/interface",
   "crates/install-core",
   "crates/guard",
+  "crates/theme",
   "crates/repository-tests",
   "crates/embedded-dotfiles",
   "crates/typed-fs-rs",

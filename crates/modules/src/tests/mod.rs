@@ -130,11 +130,12 @@ installed="$INAYOS_TEST_ROOT/installed"
 case "$1" in
     -Q) [ "$2" = plasma-workspace ] && { printf 'plasma-workspace 6.7.4-1\n'; exit 0; }
         [ -e "$installed/$2" ] ;;
+    -Qq) [ -e "$installed/$2" ] ;;
     -U) shift; for file in "$@"; do case "$file" in -*) ;; *) printf 'local %s\n' "$file" >> "$INAYOS_TEST_LOG" ;; esac; done ;;
     -Qi) printf 'Name            : %s\nRequired By     : %s\n' "$2" "$(cat "$INAYOS_TEST_ROOT/required-by/$2" 2>/dev/null || echo None)" ;;
     -Qqo) exit 1 ;;
     -Syu) ;;
-    -S) shift; for name in "$@"; do case "$name" in -*) ;; *) : > "$installed/$name" ;; esac; done ;;
+    -S) shift; for name in "$@"; do case "$name" in -*) ;; *) : > "$installed/${name##*/}" ;; esac; done ;;
     -R|-Rs) shift; for name in "$@"; do case "$name" in -*) ;; *) rm -f "$installed/$name" ;; esac; done ;;
     -Rsc) shift; for name in "$@"; do case "$name" in -*) ;; *) for dependent in $(cat "$INAYOS_TEST_ROOT/required-by/$name" 2>/dev/null); do rm -f "$installed/$dependent"; done; rm -f "$installed/$name" ;; esac; done ;;
 esac"#,

@@ -4,14 +4,14 @@
 //! and through QMP screenshots. The Basics scenarios run `inayos-installer install` with an
 //! answers file; `gui-install` goes through the installer's screens with QMP key presses.
 //! The boot chain scenarios check Secure Boot and the boot guard: `secure-boot` installs with
-//! Secure Boot on, and `broken-kernel` starts from the installed disk that the last passed
-//! `blank-disk` run kept, instead of installing again. The encryption scenarios check the TPM
+//! Secure Boot on, and `broken-kernel` and `broken-start` start from the installed disk that
+//! the last passed `blank-disk` run kept, instead of installing again. The encryption scenarios check the TPM
 //! unlock, the recovery key, hibernation and the hibernation lock: `encrypted` installs with
 //! Secure Boot and encryption on and keeps its disk, which `tpm-wiped`, `hibernate-encrypted`
 //! and `firmware-db-update` start from; `hibernate` and `hibernated-disk` start from the plain
 //! kept disk. The Windows scenarios start from a throwaway layer over the clean Windows image
 //! and boot it with the Windows guest's hardware: `beside-windows` installs beside Windows and
-//! starts Windows through its firmware boot entry from rEFInd, and `bitlocker-on` and
+//! starts Windows once through its firmware boot entry, and `bitlocker-on` and
 //! `fast-startup-on` check that the installer refuses a Windows that cannot be shrunk. The
 //! maintenance scenarios start from the plain kept disk: `pacman-update` and `arch-news` build
 //! the `inayos` package from the working tree into a signed test repository that the host
@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use answers_file::{DiskChoice, Security};
+use answers_file::{BootAnswers, BootChoice, DiskChoice};
 use installed::Kept;
 
 use crate::binary::{self, Binary, BinaryError};
@@ -128,9 +128,15 @@ pub enum Name {
     /// the signatures, the guard and the finished desktop.
     SecureBoot,
     /// Starts from the installed disk of the last passed blank-disk run, breaks the boot files
-    /// in a pacman transaction, and checks that the guard makes the pre-update snapshot the
-    /// default and that the machine boots it.
+    /// in a pacman transaction, and checks that the guard makes the pre-update snapshot start
+    /// next and that the machine boots it.
     BrokenKernel,
+    /// Like broken-kernel, with a system that the guard passes and that does not start: its
+    /// failed starts alone must bring the pre-update snapshot back.
+    BrokenStart,
+    /// Like `broken-start`, from the installed disk of the last passed secure-boot run, whose
+    /// kernel is the signed one.
+    BrokenStartGaming,
     /// Installs on the blank disk with Secure Boot and encryption on, from firmware in Setup
     /// Mode with a TPM, checks that the TPM unlocks both volumes with no prompt and that the
     /// first boot binds them to PCR 7, and keeps the disk with its TPM state and recovery key.
@@ -153,7 +159,7 @@ pub enum Name {
     /// guard binds the volumes to the new PCR 7.
     FirmwareDbUpdate,
     /// Starts from the Windows image, installs beside Windows, checks the finished desktop,
-    /// and starts Windows from rEFInd's firmware entry with a key.
+    /// and starts Windows once from its firmware entry.
     BesideWindows,
     /// Starts from the Windows image, turns BitLocker on in Windows, and checks that the
     /// installer refuses to install beside it without changing the disk.
@@ -229,6 +235,8 @@ impl Name {
             Name::SuspendThenHibernateEncrypted => "suspend-then-hibernate-encrypted",
             Name::SecureBoot => "secure-boot",
             Name::BrokenKernel => "broken-kernel",
+            Name::BrokenStart => "broken-start",
+            Name::BrokenStartGaming => "broken-start-gaming",
             Name::Encrypted => "encrypted",
             Name::TpmWiped => "tpm-wiped",
             Name::Hibernate => "hibernate",
@@ -256,6 +264,8 @@ impl Name {
             Name::SecureBoot | Name::Encrypted => Boot::SecureUefiWithTpm,
             Name::BesideWindows | Name::BitlockerOn | Name::FastStartupOn => Os::Windows.boot(),
             Name::BrokenKernel
+            | Name::BrokenStart
+            | Name::BrokenStartGaming
             | Name::Hibernate
             | Name::HibernatedDisk
             | Name::TpmWiped
@@ -290,6 +300,7 @@ impl Name {
     fn starts_from(self) -> Option<Kept> {
         match self {
             Name::BrokenKernel
+            | Name::BrokenStart
             | Name::Hibernate
             | Name::HibernatedDisk
             | Name::PacmanUpdate
@@ -301,6 +312,7 @@ impl Name {
             | Name::SuspendDeep
             | Name::HybridSleep
             | Name::SuspendThenHibernate => Some(Kept::Plain),
+            Name::BrokenStartGaming => Some(Kept::Gaming),
             Name::TpmWiped
             | Name::HibernateEncrypted
             | Name::FirmwareDbUpdate
@@ -351,6 +363,7 @@ impl Name {
     fn keeps(self) -> Option<Kept> {
         match self {
             Name::BlankDisk => Some(Kept::Plain),
+            Name::SecureBoot => Some(Kept::Gaming),
             Name::Encrypted => Some(Kept::Encrypted),
             _ => None,
         }
@@ -382,9 +395,15 @@ impl Name {
         }
     }
 
-    /// Whether the scenario's install turns encryption on.
-    fn encryption(self) -> bool {
-        self == Name::Encrypted
+    /// The boot choice of the scenario's install.
+    fn boot_choice(self) -> BootChoice {
+        match self {
+            Name::Encrypted => BootChoice::Encrypted,
+            // Beside Windows, the firmware is not in Setup Mode: the gaming choice installs anyway.
+            // The reinstall takes the classic choice after it.
+            Name::SecureBoot | Name::BesideWindows | Name::ReinstallKeepHome => BootChoice::Gaming,
+            _ => BootChoice::Classic,
+        }
     }
 }
 
@@ -540,7 +559,7 @@ pub fn run(name: Name, watch: bool, repository: &Path) -> Result<(), ScenarioErr
         boot: name.boot(),
         guest: name.guest(),
         secure_boot: name.secure_boot(),
-        encryption: name.encryption(),
+        boot_choice: name.boot_choice(),
         wifi: name == Name::Wifi,
         displays: if name == Name::Displays { 2 } else { 1 },
         deep_sleep: !matches!(name, Name::Suspend | Name::SuspendEncrypted),
@@ -647,8 +666,8 @@ struct Scenario {
     guest: Os,
     /// The Secure Boot answer of the installs.
     secure_boot: bool,
-    /// The encryption answer of the install.
-    encryption: bool,
+    /// The boot choice of the installs.
+    boot_choice: BootChoice,
     /// Whether the answers join the test Wi-Fi network.
     wifi: bool,
     /// The display outputs of the guest.
@@ -685,8 +704,10 @@ impl Scenario {
             }
             Name::SecureBoot => {
                 self.install_on_blank_disk()?;
+                self.copy_installed_disk()?;
                 let user = self.boot_installed()?;
                 self.check_secure_boot(&user)?;
+                self.check_anti_cheat(&user)?;
                 self.check_guard_after_install(&user)?;
                 self.check_desktop(&user)
             }
@@ -696,17 +717,28 @@ impl Scenario {
                 let snapshot = self.break_boot_files(&user)?;
                 self.check_guard_caught(&user, snapshot)?;
                 self.power_off(&user, &user_power_off())?;
-                let user = self.boot_installed_showing_refind()?;
+                let user = self.boot_installed()?;
+                self.check_booted_snapshot(&user, snapshot)
+            }
+            Name::BrokenStart | Name::BrokenStartGaming => {
+                let user = self.boot_installed()?;
+                self.put_fresh_guard(&user)?;
+                let snapshot = self.break_start(&user)?;
+                self.check_guard_passed(&user, snapshot)?;
+                self.power_off(&user, &user_power_off())?;
+                let user = self.boot_installed()?;
                 self.check_booted_snapshot(&user, snapshot)
             }
             Name::ReinstallKeepHome => {
                 self.install_on_blank_disk()?;
                 let user = self.boot_installed()?;
+                self.check_start(&user, "cachyos-eac", "\\EFI\\cachyos-eac\\")?;
                 println!("vm: writing ~/{MARKER} in the installed system");
                 user.run(&format!("printf '%s\\n' '{MARKER_TEXT}' > ~/{MARKER}"))?;
                 let owner_before = user.run("stat -c '%u %g' ~")?;
                 self.power_off(&user, &user_power_off())?;
 
+                self.boot_choice = BootChoice::Classic;
                 let live = self.boot_live()?;
                 self.install(
                     &live,
@@ -720,6 +752,7 @@ impl Scenario {
                 )?;
                 self.power_off(&live, "systemctl poweroff")?;
                 let user = self.boot_installed()?;
+                self.check_start(&user, "arch", "\\EFI\\systemd\\")?;
                 let kept = user.run(&format!("cat ~/{MARKER} && stat -c %U ~/{MARKER}"))?;
                 if kept != format!("{MARKER_TEXT}\n{GUEST_USER}\n") {
                     return Err(StepError::Check(format!(
@@ -868,10 +901,9 @@ impl Scenario {
             Name::BesideWindows => {
                 let efi_uuid = self.install_beside_windows()?;
                 let user = self.boot_inayos_by_default("after-install")?;
-                self.check_efi_reused(&user, &efi_uuid)?;
+                self.check_own_efi(&user, &efi_uuid)?;
                 self.check_desktop(&user)?;
-                self.finish_windows_disk_check(user)?;
-                self.start_windows_with_keys()?;
+                self.start_windows_once(user)?;
                 let user = self.boot_inayos_by_default("after-windows")?;
                 self.power_off(&user, &user_power_off())
             }
@@ -1094,6 +1126,25 @@ impl Scenario {
         Ok(())
     }
 
+    /// Checks that the system runs the kernel whose version holds `kernel`, and that the
+    /// firmware's only InayOS entry starts a loader in the folder `loader`.
+    fn check_start(&self, user: &Guest, kernel: &str, loader: &str) -> Result<(), StepError> {
+        let version = user.run("uname -r")?;
+        let listing = user.run(&sudo("efibootmgr"))?;
+        let own: Vec<&str> = listing
+            .lines()
+            .filter(|line| line.contains(" InayOS\t"))
+            .collect();
+        if version.contains(kernel) && own.len() == 1 && own[0].contains(loader) {
+            println!("vm: {} starts through {loader}", version.trim());
+            return Ok(());
+        }
+        Err(StepError::Check(format!(
+            "expected a {kernel} kernel and one InayOS firmware entry in {loader}, found {} and {own:?}",
+            version.trim()
+        )))
+    }
+
     /// Boots the stick and installs on the blank target disk with the default layout.
     fn install_on_blank_disk(&mut self) -> Result<(), StepError> {
         let live = self.boot_live()?;
@@ -1182,11 +1233,11 @@ impl Scenario {
         Ok(())
     }
 
-    /// The security answers of the install.
-    fn security(&self) -> Security {
-        Security {
+    /// The boot answers of the install.
+    fn boot_answers(&self) -> BootAnswers {
+        BootAnswers {
+            choice: self.boot_choice,
             secure_boot: self.secure_boot,
-            encryption: self.encryption,
         }
     }
 
@@ -1216,7 +1267,7 @@ impl Scenario {
         disk: &DiskChoice,
         label: &str,
     ) -> Result<Result<(), SshError>, StepError> {
-        let mut text = answers_file::answers_file(disk, &self.public_key, self.security());
+        let mut text = answers_file::answers_file(disk, &self.public_key, self.boot_answers());
         if self.wifi {
             text.push_str(&answers_file::network(WIFI_SSID, WIFI_PASSPHRASE));
         }

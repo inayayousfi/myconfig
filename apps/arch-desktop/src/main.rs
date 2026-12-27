@@ -12,12 +12,15 @@ static MODULES: &[&dyn Module] = &[
     },
     // Before the modules that install the inayos package from it.
     &InayosRepository,
+    // Before drivers, which pick the NVIDIA module of the installed kernel, and before
+    // boot-loader, which starts its signed systemd-boot.
+    &Kernel::CachyosSigned,
     // Early, so the firmware that Wi-Fi and graphics need is there whatever fails later.
     &Drivers,
     &SystemTuning,
     &WakeSources,
     &Snapshots,
-    // Before refind and bootvine, which find the unified kernel image it builds, and before
+    // Before boot-loader and bootvine, which find the unified kernel image it builds, and before
     // secure-boot, which signs it. The InayOS installer skips it without encryption.
     &Encryption,
     &Hibernation,
@@ -55,7 +58,7 @@ static MODULES: &[&dyn Module] = &[
     &Math,
     // After drivers, whose Vulkan driver Steam needs: pacman would pick any other one.
     &Games,
-    &Refind,
+    &BootLoader,
     &SecureBoot,
     &Bootvine,
     &BootGuard,
@@ -195,7 +198,8 @@ mod tests {
             "ghostty",
             "kde-plasma",
             "printing",
-            "refind",
+            "boot-loader",
+            "kernel",
             "kanata",
             "kanata-kde",
             "handy",

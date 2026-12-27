@@ -1,8 +1,7 @@
 //! The boot guard: the `inayos` package with its program and the pacman hook that runs its
 //! checks after every update of the boot files, the system service that checks each boot,
-//! and the user units that notify the desktop when a check failed. The guard writes the
-//! rEFInd entries of the "Previous system" and the default entry into `inayos-guard.conf`,
-//! which the refind module's managed block includes.
+//! and the user units that notify the desktop when a check failed. The guard writes
+//! the entries that systemd-boot starts.
 //!
 //! The unit files are under `dotfiles/assets/boot-guard`, installed at the same path under
 //! `/`. The hook is part of the package, from `packaging/inayos`, and checks the boot only
@@ -15,9 +14,10 @@ use typed_fs_rs::{EmbeddedDirectory, EmbeddedFile};
 use xshell::cmd;
 
 use crate::{
-    Context, Footprint, InayosRepository, Module, ModuleResult, Need, Package, SecureBoot,
-    ServiceScope,
-    refind::{GUARD_CONFIG, refind_config},
+    BootLoader, Context, Footprint, InayosRepository, Module, ModuleResult, Need, Package,
+    SecureBoot, ServiceScope,
+    boot_config::esp,
+    boot_loader::installed_loader,
     support::{read_system_bytes, read_system_file, verify_packages},
 };
 
@@ -37,6 +37,9 @@ const HOOK: &str = "/usr/share/libalpm/hooks/zzz-inayos-guard.hook";
 const STATE_FOLDER: &str = "/var/lib/inayos-guard";
 const STATUS: &str = "/var/lib/inayos-guard/status.json";
 const BOOT_SERVICE: &str = "inayos-guard-boot.service";
+/// Confirms a changed system once its screen is up, or restarts it.
+const CONFIRM_SERVICE: &str = "inayos-guard-confirm.service";
+const NO_LOADER: &str = "the systemd-boot that the InayOS installer sets up";
 const NOTIFY_PATH: &str = "inayos-guard-notify.path";
 
 /// The fields of the guard's status file that the module reads.
@@ -45,6 +48,13 @@ struct Status {
     passed: bool,
     #[serde(default)]
     failures: Vec<String>,
+}
+
+fn starts_with_systemd_boot(ctx: &Context) -> ModuleResult<bool> {
+    match esp(ctx)? {
+        Some(esp) => Ok(installed_loader(ctx, esp)?.is_some()),
+        None => Ok(false),
+    }
 }
 
 /// Each embedded file with the absolute path it is installed at.
@@ -100,7 +110,7 @@ impl Module for BootGuard {
     fn needs(&self) -> &'static [Need] {
         &[
             Need::Hard(InayosRepository::NAME),
-            Need::Hard("refind"),
+            Need::Hard(BootLoader::NAME),
             Need::Hard("snapshots"),
             Need::Soft(SecureBoot::NAME),
         ]
@@ -115,9 +125,9 @@ impl Module for BootGuard {
 
     fn install(&self, ctx: &Context) -> ModuleResult {
         let sh = ctx.shell;
-        let Some(config) = refind_config(ctx)? else {
-            return ctx.missing_part("a rEFInd installation", "the boot guard");
-        };
+        if !starts_with_systemd_boot(ctx)? {
+            return ctx.missing_part(NO_LOADER, "the boot guard");
+        }
         ctx.install_packages(PACKAGES)?;
         verify_guard(ctx)?;
         for (path, file) in files() {
@@ -131,13 +141,9 @@ impl Module for BootGuard {
             ctx.reload_user_manager()?;
             let _ = ctx.start_service(NOTIFY_PATH, ServiceScope::User)?;
         }
-        // The first check writes the rEFInd file and the status, so the entries exist
+        ctx.enable_service(CONFIRM_SERVICE, ServiceScope::System)?;
+        // The first check writes the entries and the status, so the machine can start
         // before the first reboot. The folder turns the package's hook on.
-        let guard_config = config
-            .parent()
-            .ok_or("rEFInd configuration has no parent directory")?
-            .join(GUARD_CONFIG);
-        ctx.record_system_path(&guard_config)?;
         if !ctx.succeeds(cmd!(sh, "sudo test -e {STATE_FOLDER}"))? {
             ctx.created(Path::new(STATE_FOLDER), true)?;
         }
@@ -146,9 +152,9 @@ impl Module for BootGuard {
 
     fn verify(&self, ctx: &Context) -> ModuleResult {
         let sh = ctx.shell;
-        let Some(config) = refind_config(ctx)? else {
-            return ctx.missing_part("a rEFInd installation", "the boot guard check");
-        };
+        if !starts_with_systemd_boot(ctx)? {
+            return ctx.missing_part(NO_LOADER, "the boot guard check");
+        }
         verify_packages(ctx, PACKAGES)?;
         verify_guard(ctx)?;
         for (path, file) in files() {
@@ -169,17 +175,30 @@ impl Module for BootGuard {
         if !ctx.service_state(NOTIFY_PATH, ServiceScope::User)?.enabled {
             return Err(format!("{NOTIFY_PATH} is not enabled").into());
         }
-        let guard_config = config
-            .parent()
-            .ok_or("rEFInd configuration has no parent directory")?
-            .join(GUARD_CONFIG);
-        if !ctx.succeeds(cmd!(sh, "sudo test -f {guard_config}"))? {
-            return Err(format!("{} is missing", guard_config.display()).into());
+        if !ctx
+            .service_state(CONFIRM_SERVICE, ServiceScope::System)?
+            .enabled
+        {
+            return Err(format!("{CONFIRM_SERVICE} is not enabled").into());
+        }
+        let entries = ctx.read(cmd!(
+            sh,
+            "sudo find /efi/loader/entries -maxdepth 1 -name inayos*.conf -printf %f\\n"
+        ))?;
+        if !entries
+            .lines()
+            .any(|name| name == "inayos.conf" || name.starts_with("inayos+"))
+        {
+            return Err("systemd-boot has no entry that starts InayOS".into());
         }
         last_check(ctx)
     }
 
-    fn remove(&self, _ctx: &Context) -> ModuleResult {
+    /// The entries belong to the boot loader and stay, so the machine keeps starting.
+    fn remove(&self, ctx: &Context) -> ModuleResult {
+        if starts_with_systemd_boot(ctx)? {
+            ctx.note("Without the boot guard, the machine keeps starting the kernel it has now: a later kernel update changes nothing until the boot guard is back");
+        }
         Ok(())
     }
 }

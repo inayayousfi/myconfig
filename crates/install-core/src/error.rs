@@ -92,6 +92,18 @@ pub enum Error {
     },
     #[error("the disk is too small: {0}")]
     DiskTooSmall(TooSmall),
+    #[error(
+        "the EFI partition {partition} has {mib} MiB, and InayOS needs {} MiB to keep its \
+         kernels there",
+        crate::sizes::MIN_EFI_MIB
+    )]
+    EfiTooSmall { partition: String, mib: u64 },
+    /// The boot guard found that the system a rollback put in place cannot start.
+    #[error(
+        "the boot guard refuses this snapshot, and its messages above say why; it would not \
+         start"
+    )]
+    SnapshotRefused,
     #[error("the home partition cannot shrink enough: {0}")]
     HomeTooFull(HomeTooFull),
     /// InayOS cannot go beside the Windows on the disk; `reason` says why in plain words,

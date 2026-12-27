@@ -7,7 +7,7 @@ use iced::{
 use inayos_install_core::catalog::Keyboard;
 
 use super::{Effect, Field, Focus, Key, Reply, list};
-use crate::theme;
+use inayos_theme as theme;
 
 /// The layout and language chosen until the user picks others.
 pub const DEFAULT_LAYOUT: &str = "us";

@@ -24,8 +24,8 @@ const SYSTEM_MAPPER: &str = "/dev/mapper/system";
 const HOME_MAPPER: &str = "/dev/mapper/home";
 /// Words of systemd-cryptsetup's password prompt, which must not show in a TPM unlock.
 const PROMPT_WORDS: [&str; 2] = ["passphrase", "recovery key"];
-/// The firmware's few seconds, rEFInd's 20-second wait and the kernel come before the prompt.
-const PROMPT_EARLIEST: Duration = Duration::from_secs(45);
+/// The firmware and the kernel take a few seconds before the prompt.
+const PROMPT_EARLIEST: Duration = Duration::from_secs(25);
 /// When the screen keeps changing, the key is typed after this time anyway.
 const PROMPT_LATEST: Duration = Duration::from_secs(150);
 /// The prompt counts as shown when two screens this far apart are the same.

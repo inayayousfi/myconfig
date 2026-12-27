@@ -4,8 +4,11 @@
 pub const MIB: u64 = 1 << 20;
 pub const GIB: u64 = 1 << 30;
 
-/// The EFI system partition of a wiped disk.
+/// The EFI system partition that the install creates.
 pub const EFI_SIZE_GIB: u64 = 2;
+/// The smallest EFI system partition an install keeps. It holds the kernel and initramfs of
+/// the system and of the one before, and those of a third while an update replaces them.
+pub const MIN_EFI_MIB: u64 = 500;
 /// The smallest system partition the answers file accepts.
 pub const MIN_SYSTEM_GIB: u64 = 20;
 /// The system size an interface starts with, and the one installing beside Windows takes
@@ -71,7 +74,7 @@ pub struct HomeTooFull {
 }
 
 /// The Windows partition and the free space after it, from which installing beside Windows
-/// takes the system and home partitions.
+/// takes the EFI, system and home partitions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BesideWindows {
     /// The Windows partition as it is.
@@ -91,6 +94,8 @@ pub struct BesideLayout {
     /// The Windows partition afterwards: the same first sector, and the same last sector
     /// when Windows does not shrink.
     pub windows: Span,
+    /// InayOS's own EFI system partition: the one Windows made is too small for the kernels.
+    pub efi: Span,
     pub system: Span,
     pub home: Span,
 }
@@ -107,8 +112,8 @@ impl BesideLayout {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error(
     "Windows keeps its files and {WINDOWS_FREE_GIB} GiB free, which leaves {:.1} GiB, and \
-     InayOS needs {:.1} GiB: the system, {MIN_HOME_GIB} GiB of home and the {swap_gib} GiB \
-     hibernation swap file",
+     InayOS needs {:.1} GiB: the system, {EFI_SIZE_GIB} GiB to start it, {MIN_HOME_GIB} GiB of \
+     home and the {swap_gib} GiB hibernation swap file",
     *room_bytes as f64 / GIB as f64,
     *needed_bytes as f64 / GIB as f64
 )]
@@ -217,7 +222,7 @@ pub fn shrink_plan(
 /// at least its files plus `WINDOWS_FREE_GIB`, home at least `MIN_HOME_GIB` plus the
 /// `swap_gib` of the hibernation swap file. What is left beyond the system, Windows and home
 /// share evenly. Windows never grows, and it stays as it is when its half is not smaller
-/// than it already is. The system and home partitions start on 1 MiB boundaries, and home
+/// than it already is. The new partitions start on 1 MiB boundaries, and home
 /// ends at the end of the free space.
 pub fn beside_windows_layout(
     input: BesideWindows,
@@ -232,19 +237,20 @@ pub fn beside_windows_layout(
         .div_ceil(MIB)
         .saturating_mul(per_mib)
         .min(current);
+    let efi = gib_to_sectors(EFI_SIZE_GIB, sector);
     let system = gib_to_sectors(system_gib, sector);
     let home_min = gib_to_sectors(MIN_HOME_GIB + swap_gib, sector);
-    // Room for the system and home starts to move up to the next 1 MiB boundary.
-    let slack = 2 * per_mib;
+    // Room for each new partition's start to move up to the next 1 MiB boundary.
+    let slack = 3 * per_mib;
     let no_room = NoRoomBesideWindows {
         room_bytes: total.saturating_sub(windows_min) * sector,
-        needed_bytes: (system + home_min + slack) * sector,
+        needed_bytes: (efi + system + home_min + slack) * sector,
         swap_gib,
     };
-    if windows_min + system + home_min + slack > total {
+    if windows_min + efi + system + home_min + slack > total {
         return Err(no_room);
     }
-    let rest = total - system - slack;
+    let rest = total - efi - system - slack;
     let upper = current.min(rest - home_min);
     if windows_min > upper {
         return Err(no_room);
@@ -254,7 +260,12 @@ pub fn beside_windows_layout(
         first: input.windows.first,
         last: input.windows.first + kept - 1,
     };
-    let system_first = align_up(windows.last + 1, sector);
+    let efi_first = align_up(windows.last + 1, sector);
+    let efi = Span {
+        first: efi_first,
+        last: efi_first + efi - 1,
+    };
+    let system_first = align_up(efi.last + 1, sector);
     let system = Span {
         first: system_first,
         last: system_first + system - 1,
@@ -268,6 +279,7 @@ pub fn beside_windows_layout(
     }
     Ok(BesideLayout {
         windows,
+        efi,
         system,
         home,
     })
@@ -407,15 +419,18 @@ mod tests {
 
     #[test]
     fn windows_and_home_share_what_the_system_leaves() {
-        // 256 GiB less 50 GiB of system and 2 MiB of alignment: about 103 GiB each.
+        // 256 GiB less 2 GiB of EFI, 50 GiB of system and 3 MiB of alignment: about 102 GiB
+        // each.
         let layout = beside_windows_layout(windows_disk(40), 50, 8).unwrap();
         let input = windows_disk(40);
         assert_eq!(layout.windows.first, input.windows.first);
         let windows = layout.windows_bytes(512);
         assert_eq!(windows % MIB, 0);
-        assert!(windows > 102 * GIB && windows <= 103 * GIB, "{windows}");
+        assert!(windows > 101 * GIB && windows <= 102 * GIB, "{windows}");
         assert_eq!(layout.system.first % 2048, 0);
-        assert_eq!(layout.system.first, layout.windows.last + 1);
+        assert_eq!(layout.efi.first, layout.windows.last + 1);
+        assert_eq!(layout.efi.sectors() * 512, 2 * GIB);
+        assert_eq!(layout.system.first, layout.efi.last + 1);
         assert_eq!(layout.system.sectors() * 512, 50 * GIB);
         assert_eq!(layout.home.first % 2048, 0);
         assert_eq!(layout.home.last, input.room_last);
@@ -427,11 +442,11 @@ mod tests {
         // 180 GiB of files: Windows keeps 200 GiB, which leaves 56 GiB for InayOS.
         let layout = beside_windows_layout(windows_disk(180), 20, 4).unwrap();
         assert_eq!(layout.windows_bytes(512), 200 * GIB);
-        assert!(layout.home.sectors() * 512 >= 34 * GIB);
-        // 33 GiB of system, 24 GiB of home and the alignment no longer fit.
+        assert!(layout.home.sectors() * 512 >= 32 * GIB);
+        // 2 GiB of EFI, 33 GiB of system, 24 GiB of home and the alignment no longer fit.
         let refused = beside_windows_layout(windows_disk(180), 33, 4).unwrap_err();
         assert_eq!(refused.room_bytes, 56 * GIB);
-        assert_eq!(refused.needed_bytes, 57 * GIB + 2 * MIB);
+        assert_eq!(refused.needed_bytes, 59 * GIB + 3 * MIB);
     }
 
     #[test]
@@ -443,7 +458,7 @@ mod tests {
         let layout = beside_windows_layout(input, 100, 8).unwrap();
         assert_eq!(layout.windows, input.windows);
         assert_eq!(layout.home.last, input.room_last);
-        assert!(layout.home.sectors() * 512 >= 199 * GIB);
+        assert!(layout.home.sectors() * 512 >= 197 * GIB);
     }
 
     #[test]

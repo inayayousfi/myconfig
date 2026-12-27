@@ -77,7 +77,7 @@ pub fn plan(password: &str) -> Vec<Screen> {
             inputs: next(),
         },
         Screen {
-            name: "security",
+            name: "boot",
             inputs: next(),
         },
         Screen {
@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(
             names,
             [
-                "keyboard", "disk", "security", "user", "modules", "summary", "progress"
+                "keyboard", "disk", "boot", "user", "modules", "summary", "progress"
             ]
         );
     }

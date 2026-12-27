@@ -1,6 +1,6 @@
 //! The install from start to finish: checks, disk, base system, user, InayOS modules, cleanup.
 pub(crate) mod checks;
-mod configuration;
+pub(crate) mod configuration;
 mod disk;
 mod encryption;
 pub(crate) mod machine;
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 pub use encryption::RecoveryKey;
 use machine::Machine;
 
-use crate::{Answers, Error, Failure, Sink, Stage, host::Command, host::Host};
+use crate::{Answers, BootChoice, Error, Failure, Sink, Stage, host::Command, host::Host};
 
 /// Where the new system is mounted while it is built.
 pub(crate) const TARGET: &str = "/mnt";
@@ -95,7 +95,7 @@ pub fn install(
         Ok(())
     })();
 
-    let cleanup = finish(&m, settings, answers.security.encryption);
+    let cleanup = finish(&m, settings, answers.boot.choice == BootChoice::Encrypted);
     match result {
         Ok(()) if cleanup.is_empty() => {
             sink.step(if made.comfort_failed {

@@ -46,6 +46,7 @@ mod gsettings;
 mod initramfs_hook;
 mod json_key;
 mod kde_key;
+mod kernel_option;
 mod kwin_rule;
 mod login_shell;
 mod look_and_feel;
@@ -128,6 +129,10 @@ pub enum Setting {
     /// A hook in the initramfs hook list.
     InitramfsHook {
         hook: String,
+    },
+    /// An option of the kernel, in `/etc/kernel/cmdline`.
+    KernelOption {
+        name: String,
     },
     /// An extension installed in VSCodium or VS Code, through the editor's `command`.
     VscodiumExtension {
@@ -232,6 +237,7 @@ impl Setting {
             }
             Self::TaskbarAutoHide => Box::new(taskbar_auto_hide::TaskbarAutoHide),
             Self::InitramfsHook { hook } => Box::new(initramfs_hook::InitramfsHook { hook }),
+            Self::KernelOption { name } => Box::new(kernel_option::KernelOption { name }),
             Self::VscodiumExtension { id, editor } => {
                 Box::new(vscodium_extension::VscodiumExtension { id, editor })
             }

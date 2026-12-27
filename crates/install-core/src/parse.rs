@@ -422,15 +422,6 @@ pub fn ntfs_sizes(text: &str) -> Result<NtfsSizes, String> {
     })
 }
 
-/// The bytes available that `df --block-size=1 --output=avail` printed under its header.
-pub fn df_available(text: &str) -> Result<u64, String> {
-    text.lines()
-        .map(str::trim)
-        .rfind(|line| !line.is_empty())
-        .and_then(|line| line.parse().ok())
-        .ok_or_else(|| format!("df printed no number of bytes: {:?}", text.trim()))
-}
-
 /// The signature at byte 3 of a partition that BitLocker encrypts, where an NTFS boot sector
 /// holds `NTFS    `.
 pub const BITLOCKER_SIGNATURE: &str = "-FVE-FS-";
@@ -554,12 +545,6 @@ mod tests {
         let full = "Current volume size: 1000 bytes (0 MB)\n";
         assert_eq!(ntfs_sizes(full).unwrap().smallest_bytes, 1000);
         assert!(ntfs_sizes("ERROR: the partition is hibernated\n").is_err());
-    }
-
-    #[test]
-    fn df_gives_the_available_bytes_under_its_header() {
-        assert_eq!(df_available("    Avail\n70254592\n"), Ok(70_254_592));
-        assert!(df_available("    Avail\n").is_err());
     }
 
     #[test]

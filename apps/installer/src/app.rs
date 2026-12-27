@@ -20,11 +20,11 @@ use crate::{
     live, questions,
     running::{Ended, Running},
     screens::{
-        Effect, Key, Reply, Screen, disk, keyboard as keyboard_screen, modules as modules_screen,
-        progress, security, summary, user, wifi,
+        Effect, Key, Reply, Screen, boot, disk, keyboard as keyboard_screen,
+        modules as modules_screen, progress, summary, user, wifi,
     },
-    theme,
 };
+use inayos_theme as theme;
 
 /// What the app is started with.
 #[derive(Clone, Debug)]
@@ -48,6 +48,7 @@ pub struct Loaded {
     pub disks: Result<Vec<inventory::DiskInfo>, String>,
     pub modules: Result<Vec<ModuleEntry>, String>,
     pub tpm2: bool,
+    pub battery: bool,
     /// Whether the firmware is in Secure Boot Setup Mode, or why that could not be read.
     pub setup_mode: Result<bool, String>,
     /// Whether the live system already has a connection, which skips the Wi-Fi screen.
@@ -64,6 +65,7 @@ impl Loaded {
             disks: inventory::disks(host).map_err(text),
             modules: modules::list(host, &options.system_binary).map_err(text),
             tpm2: inventory::has_tpm2(host),
+            battery: inventory::has_battery(host),
             setup_mode: inventory::secure_boot_setup_mode(host).map_err(text),
             connected: live::connected(host),
         }
@@ -78,7 +80,7 @@ pub struct App {
     keyboard: keyboard_screen::State,
     wifi: wifi::State,
     disk: disk::State,
-    security: security::State,
+    boot: boot::State,
     user: user::State,
     modules: modules_screen::State,
     summary: summary::State,
@@ -102,7 +104,7 @@ pub enum Message {
     Keyboard(keyboard_screen::Message),
     Wifi(wifi::Message),
     Disk(disk::Message),
-    Security(security::Message),
+    Boot(boot::Message),
     User(user::Message),
     Modules(modules_screen::Message),
     Summary(summary::Message),
@@ -130,18 +132,9 @@ impl App {
             keyboard: keyboard_screen::State::new(loaded.keyboards, loaded.locales),
             wifi: wifi::State::new(),
             disk: disk::State::new(loaded.disks),
-            security: security::State::new(loaded.tpm2, loaded.setup_mode),
+            boot: boot::State::new(loaded.tpm2, loaded.setup_mode),
             user: user::State::new(loaded.zones),
-            // The Secure Boot and encryption answers choose those modules.
-            modules: modules_screen::State::new(loaded.modules.map(|entries| {
-                entries
-                    .into_iter()
-                    .filter(|entry| {
-                        entry.name != modules::SECURE_BOOT_MODULE
-                            && entry.name != modules::ENCRYPTION_MODULE
-                    })
-                    .collect()
-            })),
+            modules: modules_screen::State::new(loaded.modules, loaded.battery),
             summary: summary::State::default(),
             progress: progress::State::default(),
             answers: Err("the summary is not open yet".to_owned()),
@@ -185,7 +178,7 @@ impl App {
             hostname: self.user.hostname().to_owned(),
             wifi: self.wifi.answer(),
             disk: self.disk.answer()?,
-            security: self.security.answer(),
+            boot: self.boot.answer(),
             user: self.user.answer(),
             skip: self.modules.skip(),
             questions: questions::defaults(),
@@ -205,19 +198,6 @@ impl App {
             Screen::Keyboard if !self.keyboard.ready() => Some("Choose a language.".into()),
             Screen::Disk if self.disk.answer().is_none() => {
                 Some("Choose a disk and something to do with it.".into())
-            }
-            Screen::Security
-                if self.security.answer().encryption
-                    && self
-                        .disk
-                        .answer()
-                        .is_some_and(|disk| disk.choice() != Choice::WipeDisk) =>
-            {
-                Some(
-                    "Encryption needs a whole disk for now: go back and choose to erase the \
-                     whole disk, or turn encryption off."
-                        .into(),
-                )
             }
             Screen::User => self.user.missing(),
             Screen::Modules if !self.modules.ready() => {
@@ -257,8 +237,8 @@ impl App {
                 let reply = self.disk.update(message);
                 self.reply(reply, Message::Disk)
             }
-            Message::Security(message) => {
-                self.security.update(message);
+            Message::Boot(message) => {
+                self.boot.update(message);
                 Task::none()
             }
             Message::User(message) => {
@@ -380,6 +360,11 @@ impl App {
                     return Task::none();
                 }
             }
+            Screen::Disk => self.boot.set_whole_disk(
+                self.disk
+                    .answer()
+                    .is_some_and(|disk| disk.choice() == Choice::WipeDisk),
+            ),
             Screen::Summary => return self.install(),
             _ => {}
         }
@@ -441,9 +426,9 @@ impl App {
                 let reply = self.disk.key(key);
                 self.reply(reply, Message::Disk)
             }
-            Screen::Security => {
-                let reply = self.security.key(key);
-                self.reply(reply, Message::Security)
+            Screen::Boot => {
+                let reply = self.boot.key(key);
+                self.reply(reply, Message::Boot)
             }
             Screen::User => {
                 let reply = self.user.key(key);
@@ -544,7 +529,7 @@ impl App {
             Screen::Keyboard => self.keyboard.view().map(Message::Keyboard),
             Screen::Wifi => self.wifi.view().map(Message::Wifi),
             Screen::Disk => self.disk.view().map(Message::Disk),
-            Screen::Security => self.security.view().map(Message::Security),
+            Screen::Boot => self.boot.view().map(Message::Boot),
             Screen::User => self.user.view().map(Message::User),
             Screen::Modules => self.modules.view().map(Message::Modules),
             Screen::Summary => self
@@ -806,6 +791,7 @@ mod tests {
                 },
             ]),
             tpm2: false,
+            battery: true,
             setup_mode: Ok(false),
             connected: true,
         }
@@ -848,7 +834,7 @@ mod tests {
             let _ = app.update(Message::User(message));
         }
         let _ = app.update(Message::Enter);
-        let _ = app.update(Message::Modules(modules::Message::Toggle(1)));
+        let _ = app.update(Message::Modules(modules::Message::Toggle(0)));
         let _ = app.update(Message::Enter);
         assert_eq!(app.screen, Screen::Summary);
         let _ = app.update(Message::Enter);
@@ -877,7 +863,7 @@ mod tests {
         assert_eq!(expected.questions, questions::defaults());
         assert_eq!(
             *host.names.lock().unwrap(),
-            ["keyboard", "disk", "security", "user", "modules", "summary"]
+            ["keyboard", "disk", "boot", "user", "modules", "summary"]
         );
         std::fs::remove_dir_all(&folder).unwrap();
     }

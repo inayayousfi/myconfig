@@ -2,11 +2,15 @@
 //! service. `crates/guard` holds its logic.
 #[cfg(unix)]
 mod run {
-    use std::process::ExitCode;
+    use std::{
+        process::ExitCode,
+        thread,
+        time::{Duration, Instant},
+    };
 
     use inayos_guard::{
         RebindOutcome, UpdateOutcome, check_boot, check_update, prepare_firmware_update, rebind,
-        status,
+        screen, status,
         status::describe,
         system::{self, RealSystem},
     };
@@ -14,9 +18,15 @@ mod run {
     const USAGE: &str = "usage: inayos-guard <command>
 
 Commands:
-  check-update  check the boot files rEFInd starts and write its Previous system entry
+  check-update [--changed]
+                check the boot files, copy them to the EFI system partition, and write the
+                entries of this system and of the previous one; --changed gives this
+                system new tries even when its boot files stayed the same
   check-boot    check the system that just started, and bind the TPM to PCR 7 again
                 after a temporary TPM slot
+  wait-for-screen
+                wait until a login screen or a desktop stays up, and fail after 3 minutes
+                without one
   prepare-firmware-update
                 add a temporary TPM slot to each encrypted volume before a firmware
                 or Secure Boot database update
@@ -24,17 +34,41 @@ Commands:
                 encrypted volume that the TPM no longer opens
   status        print the result of the last checks";
 
+    /// How long a changed system has to show a screen.
+    const SCREEN_LIMIT: Duration = Duration::from_secs(180);
+    /// How long a screen must stay up: a login screen that crashes comes back for a moment.
+    const SCREEN_STAYS: Duration = Duration::from_secs(10);
+
+    fn wait_for_screen(system: &RealSystem) -> bool {
+        let start = Instant::now();
+        let mut since = None;
+        while start.elapsed() < SCREEN_LIMIT {
+            if screen::is_up(system) {
+                if since.get_or_insert_with(Instant::now).elapsed() >= SCREEN_STAYS {
+                    return true;
+                }
+            } else {
+                since = None;
+            }
+            thread::sleep(Duration::from_secs(1));
+        }
+        false
+    }
+
     pub fn main() -> ExitCode {
         let args: Vec<String> = std::env::args().skip(1).collect();
-        let command = match args.as_slice() {
-            [command] => command.as_str(),
+        let (command, changed) = match args.as_slice() {
+            [command] => (command.as_str(), false),
+            [command, option] if command == "check-update" && option == "--changed" => {
+                (command.as_str(), true)
+            }
             _ => {
                 eprintln!("{USAGE}");
                 return ExitCode::from(2);
             }
         };
         let system = RealSystem;
-        // The commands that change the TPM slots, the record or rEFInd's entries run one
+        // The commands that change the TPM slots, the record or the boot entries run one
         // at a time, so none acts on slots or a record another one is changing.
         let _lock = match command {
             "check-update" | "check-boot" | "prepare-firmware-update" | "rebind" => {
@@ -54,10 +88,10 @@ Commands:
         match command {
             // A failed check exits with success: pacman runs this after the transaction,
             // and the failures go to stderr, which pacman shows.
-            "check-update" => match check_update(&system) {
+            "check-update" => match check_update(&system, changed) {
                 Ok(UpdateOutcome::FromSnapshot) => {
                     eprintln!(
-                        "inayos-guard: this system started from a snapshot, so the boot files are not checked and rEFInd's default stays as it is"
+                        "inayos-guard: this system started from a snapshot, so its boot files are not checked and the boot entries stay as they are"
                     );
                     ExitCode::SUCCESS
                 }
@@ -68,11 +102,8 @@ Commands:
                     for failure in &report.failures {
                         eprintln!("inayos-guard: {failure}");
                     }
-                    if !report.failures.is_empty() {
-                        eprintln!(
-                            "inayos-guard: rEFInd now starts {} by default",
-                            report.default_selection
-                        );
+                    if report.starts_previous {
+                        eprintln!("inayos-guard: the previous system starts from now on");
                     }
                     ExitCode::SUCCESS
                 }
@@ -94,6 +125,17 @@ Commands:
                 }
                 Err(error) => fail(&error),
             },
+            "wait-for-screen" => {
+                if wait_for_screen(&system) {
+                    ExitCode::SUCCESS
+                } else {
+                    eprintln!(
+                        "inayos-guard: no login screen or desktop came up in {} seconds",
+                        SCREEN_LIMIT.as_secs()
+                    );
+                    ExitCode::FAILURE
+                }
+            }
             "prepare-firmware-update" => match prepare_firmware_update(&system) {
                 Ok(None) => {
                     eprintln!(

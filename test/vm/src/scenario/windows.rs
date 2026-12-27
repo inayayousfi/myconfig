@@ -1,12 +1,11 @@
 //! The steps of the Windows scenarios: Windows itself over SSH, the install beside Windows and
-//! its checks, the boots through rEFInd that start Windows from its firmware entry with a key,
-//! and the installs that a BitLocker or Fast Startup Windows refuses.
+//! its checks, the one start of Windows from its firmware entry, and the installs that a
+//! BitLocker or Fast Startup Windows refuses.
 //!
-//! Windows and InayOS accept the same SSH key for the same user name, so after a boot through
-//! rEFInd the scenario asks which system answered: only the Windows command prompt has `ver`.
+//! Windows and InayOS accept the same SSH key for the same user name, so after a boot the
+//! scenario asks which system answered: only the Windows command prompt has `ver`.
 
 use std::fs;
-use std::thread;
 use std::time::Duration;
 
 use super::answers_file::DiskChoice;
@@ -15,7 +14,7 @@ use super::windows_checks::{self as checks, Partition, System, WINDOWS_BOOT_MANA
 use super::{Scenario, StepError, sudo, user_power_off};
 use crate::machine::{Media, SSH_PORT};
 use crate::os::{GUEST_USER, Os};
-use crate::ssh::{Guest, SshError};
+use crate::ssh::Guest;
 
 /// The Windows guest's SATA disk, as Linux names it.
 const WINDOWS_DEVICE: &str = "/dev/sda";
@@ -38,25 +37,9 @@ done
 "#;
 /// Windows shuts down more slowly than Linux, and a hibernation writes its memory first.
 const WINDOWS_POWER_OFF_TIMEOUT: Duration = Duration::from_secs(10 * 60);
-/// rEFInd starts its 20-second wait a few seconds after the firmware. An input every second
-/// for this many seconds stops that wait in its first seconds, and an input before rEFInd
-/// runs does nothing.
-const HOLD_INPUTS: u32 = 15;
-const HOLD_INTERVAL: Duration = Duration::from_secs(1);
-/// rEFInd's first row has at most nine shortcut digits.
-const MAX_DIGIT: usize = 9;
 /// How many times the scenario starts Windows through `BootNext` after the shrink, since
 /// each restart after Windows' disk check ends in InayOS.
 const WINDOWS_CHECK_ATTEMPTS: u32 = 3;
-
-/// What the scenario does in rEFInd's menu.
-#[derive(Clone, Copy, Debug)]
-enum Pick {
-    /// Nothing: rEFInd boots its default entry after its wait.
-    Default,
-    /// Presses the shortcut digit of the first row's entry, which starts it at once.
-    Digit(usize),
-}
 
 impl Scenario {
     /// Boots the Windows disk and waits until Windows accepts SSH.
@@ -104,8 +87,8 @@ impl Scenario {
     }
 
     /// Boots the USB stick on the Windows disk and installs beside Windows. Checks the
-    /// partitions afterwards on the live system and returns the filesystem UUID of the EFI
-    /// system partition, which the installed system must mount at `/efi`.
+    /// partitions afterwards on the live system and returns the filesystem UUID of Windows'
+    /// EFI system partition, which the installed system must leave alone.
     pub(super) fn install_beside_windows(&mut self) -> Result<String, StepError> {
         let live = self.boot_live()?;
         self.wait_for_stick_installer(&live)?;
@@ -131,42 +114,43 @@ impl Scenario {
         Ok(efi_uuid)
     }
 
-    /// Checks that the installed system mounts Windows' EFI system partition at `/efi`.
-    pub(super) fn check_efi_reused(
+    /// Checks that the installed system starts from an EFI system partition of its own, not
+    /// from Windows' one.
+    pub(super) fn check_own_efi(
         &mut self,
         user: &Guest,
-        efi_uuid: &str,
+        windows_efi: &str,
     ) -> Result<(), StepError> {
-        let mounted = user.run("findmnt -no UUID /efi")?;
-        if mounted.trim() != efi_uuid {
+        let mounted = user.run("findmnt -no LABEL,UUID /efi")?;
+        if !mounted.contains("INAYOS-EFI") || mounted.contains(windows_efi) {
             return Err(StepError::Check(format!(
-                "/efi has filesystem UUID {:?}, not Windows' EFI system partition's {efi_uuid:?}",
+                "/efi is {:?}, not the EFI system partition that the install made",
                 mounted.trim()
             )));
         }
         Ok(())
     }
 
-    /// Boots the disk through rEFInd without input, and checks that its default entry starts
-    /// InayOS. `label` names the boot.
+    /// Boots the disk without input, and checks that it starts InayOS. `label` names the boot.
     pub(super) fn boot_inayos_by_default(&mut self, label: &str) -> Result<Guest, StepError> {
-        println!("vm: booting rEFInd's default entry ({label})");
-        let (guest, system) = self.boot_through_refind(Pick::Default, label)?;
-        if system != System::InayOs {
+        println!("vm: booting the disk without input ({label})");
+        self.start(Media::default())?;
+        let guest = Guest::new(self.key.clone(), GUEST_USER, SSH_PORT);
+        self.wait_for_any_system(&guest)?;
+        if self.booted_system(&guest) != System::InayOs {
             return Err(StepError::Check(format!(
-                "rEFInd's default entry started Windows instead of InayOS ({label}), so Windows \
-                 put its boot manager before rEFInd in the firmware's boot order"
+                "the disk started Windows instead of InayOS ({label}), so Windows put its boot \
+                 manager first in the firmware's boot order"
             )));
         }
         Ok(guest)
     }
 
-    /// Starts Windows once through its firmware entry, before the boots through rEFInd.
+    /// Starts Windows once and checks that the firmware started it from its own entry.
     /// Shrinking NTFS marks the volume for a check, so Windows checks it on this boot and may
-    /// restart afterwards. That restart follows the firmware's boot order into rEFInd, whose
-    /// default entry starts InayOS; the scenario then asks the firmware for Windows again.
-    /// Ends with a clean Windows shutdown, after which Windows boots without restarting.
-    pub(super) fn finish_windows_disk_check(&mut self, user: Guest) -> Result<(), StepError> {
+    /// restart afterwards. That restart follows the firmware's boot order into InayOS; the
+    /// scenario then asks the firmware for Windows again. Ends with a clean Windows shutdown.
+    pub(super) fn start_windows_once(&mut self, user: Guest) -> Result<(), StepError> {
         let mut inayos = user;
         for attempt in 1..=WINDOWS_CHECK_ATTEMPTS {
             let listing = inayos.run(&sudo("efibootmgr"))?;
@@ -186,10 +170,11 @@ impl Scenario {
             self.wait_for_any_system(&guest)?;
             match self.booted_system(&guest) {
                 System::Windows => {
+                    self.check_started_by_firmware(&guest, "once")?;
                     return self.shut_down_windows(&guest, "shutdown /s /t 0");
                 }
                 System::InayOs => {
-                    println!("vm: Windows restarted into rEFInd after its disk check");
+                    println!("vm: Windows restarted into InayOS after its disk check");
                     inayos = guest;
                 }
             }
@@ -200,45 +185,8 @@ impl Scenario {
         )))
     }
 
-    /// Starts each entry of rEFInd's first row with its shortcut digit, from the first, until
-    /// one starts Windows. Checks that Windows came from its own firmware entry and shuts it
-    /// down.
-    pub(super) fn start_windows_with_keys(&mut self) -> Result<(), StepError> {
-        for digit in 1..=MAX_DIGIT {
-            println!("vm: starting rEFInd's entry {digit} with its shortcut key");
-            let label = format!("key-{digit}");
-            let (guest, system) = match self.boot_through_refind(Pick::Digit(digit), &label) {
-                Ok(booted) => booted,
-                Err(StepError::Ssh(SshError::Timeout(timeout))) => {
-                    return Err(StepError::Check(format!(
-                        "no system answered within {timeout:?} after the key {digit}, so rEFInd's \
-                         first row has fewer entries and none of them started Windows; see \
-                         refind-{label}.png"
-                    )));
-                }
-                Err(error) => return Err(error),
-            };
-            match system {
-                System::InayOs => {
-                    println!("vm: entry {digit} starts InayOS");
-                    self.power_off(&guest, &user_power_off())?;
-                }
-                System::Windows => {
-                    println!("vm: entry {digit} starts Windows");
-                    self.check_started_by_firmware(&guest, &label)?;
-                    self.shut_down_windows(&guest, "shutdown /s /t 0")?;
-                    return Ok(());
-                }
-            }
-        }
-        Err(StepError::Check(format!(
-            "none of the first {MAX_DIGIT} entries of rEFInd started Windows"
-        )))
-    }
-
     /// Checks in Windows that the firmware boot entry of this boot, `BootCurrent`, is Windows
-    /// Boot Manager, so the firmware started Windows through `BootNext` and rEFInd was not in
-    /// its boot path.
+    /// Boot Manager, so the firmware started Windows itself, through `BootNext`.
     fn check_started_by_firmware(&mut self, windows: &Guest, label: &str) -> Result<(), StepError> {
         let output = self.run_windows_script(windows, "boot-current", BOOT_CURRENT_SCRIPT)?;
         self.write(&format!("boot-current-{label}.txt"), &output)?;
@@ -297,39 +245,6 @@ impl Scenario {
         let listing = linux.run(&format!("bash /tmp/inayos-partitions.sh {WINDOWS_DEVICE}"))?;
         self.write(&format!("partitions-{label}.txt"), &listing)?;
         checks::partitions(&listing).map_err(StepError::Check)
-    }
-
-    /// Boots the disk, does `pick` in rEFInd's menu, waits until a system accepts SSH, and
-    /// returns it with which system it is.
-    fn boot_through_refind(
-        &mut self,
-        pick: Pick,
-        label: &str,
-    ) -> Result<(Guest, System), StepError> {
-        self.start(Media::default())?;
-        match pick {
-            Pick::Default => {}
-            Pick::Digit(digit) => {
-                self.hold_refind()?;
-                self.screenshot(&format!("refind-{label}.png"))?;
-                self.vm().qmp()?.send_keys(&[&digit.to_string()])?;
-            }
-        }
-        let guest = Guest::new(self.key.clone(), GUEST_USER, SSH_PORT);
-        self.wait_for_any_system(&guest)?;
-        let system = self.booted_system(&guest);
-        Ok((guest, system))
-    }
-
-    /// Presses Up in rEFInd every second for a while, which stops its wait as soon as it
-    /// shows its menu and moves nothing on the first row.
-    fn hold_refind(&mut self) -> Result<(), StepError> {
-        for _ in 0..HOLD_INPUTS {
-            thread::sleep(HOLD_INTERVAL);
-            self.vm().check_running()?;
-            self.vm().qmp()?.send_keys(&["up"])?;
-        }
-        Ok(())
     }
 
     /// Waits until Windows or InayOS accepts SSH, as long as Windows may take.

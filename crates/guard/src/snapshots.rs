@@ -5,10 +5,13 @@
 //! so it needs neither snapper's D-Bus service nor its output format.
 use std::path::{Path, PathBuf};
 
-use crate::system::{System, read_text};
+use crate::{
+    boot_files::{initramfs_name, preferred_kernel},
+    system::{System, read_text},
+};
 
 pub const SNAPSHOTS: &str = "/.snapshots";
-/// The Btrfs subvolume mounted at /.snapshots, as rEFInd and the kernel name it.
+/// The Btrfs subvolume mounted at /.snapshots, as the kernel names it.
 pub const SNAPSHOTS_SUBVOLUME: &str = "@snapshots";
 const MICROCODE: [&str; 2] = ["intel-ucode.img", "amd-ucode.img"];
 
@@ -46,6 +49,14 @@ impl PreviousSystem {
     /// The snapshot's boot image as the running system sees it.
     pub fn initramfs_path(&self) -> PathBuf {
         self.boot_path(&self.initramfs)
+    }
+
+    /// The snapshot's microcode images as the running system sees them.
+    pub fn microcode_paths(&self) -> Vec<PathBuf> {
+        self.microcode
+            .iter()
+            .map(|file| self.boot_path(file))
+            .collect()
     }
 
     fn boot_path(&self, file: &str) -> PathBuf {
@@ -89,10 +100,9 @@ pub fn pre_snapshots(snapshots: &[Snapshot]) -> Vec<&Snapshot> {
     pre
 }
 
-/// The "pre" snapshots that hold a kernel and its boot image, newest first. `kernel` is
-/// the file name of the normal entry's kernel, preferred when the snapshot has it. The
+/// The "pre" snapshots that hold a kernel and its boot image, newest first. The
 /// files are only found here: whether they start is for the checks to say.
-pub fn candidates(system: &dyn System, kernel: &str) -> Vec<PreviousSystem> {
+pub fn candidates(system: &dyn System) -> Vec<PreviousSystem> {
     let root = Path::new(SNAPSHOTS);
     let snapshots: Vec<Snapshot> = system
         .list(root)
@@ -107,18 +117,8 @@ pub fn candidates(system: &dyn System, kernel: &str) -> Vec<PreviousSystem> {
         .filter_map(|snapshot| {
             let boot = root.join(snapshot.number.to_string()).join("snapshot/boot");
             let names = system.list(&boot).ok()?;
-            let kernel = if names.iter().any(|name| name == kernel) {
-                kernel.to_owned()
-            } else {
-                names
-                    .iter()
-                    .find(|name| name.starts_with("vmlinuz-"))?
-                    .clone()
-            };
-            let initramfs = format!(
-                "initramfs-{}.img",
-                kernel.strip_prefix("vmlinuz-").unwrap_or(&kernel)
-            );
+            let kernel = preferred_kernel(system, &names)?.clone();
+            let initramfs = initramfs_name(&kernel);
             if !names.contains(&initramfs) {
                 return None;
             }
@@ -209,7 +209,7 @@ mod tests {
         // A pre snapshot whose /boot has no boot image cannot boot.
         snapshot(&system, 11, "pre", &["vmlinuz-linux"]);
         snapshot(&system, 12, "single", &full);
-        let candidates = candidates(&system, "vmlinuz-linux");
+        let candidates = candidates(&system);
         let numbers: Vec<u32> = candidates.iter().map(|c| c.number).collect();
         assert_eq!(numbers, [9, 3]);
         let previous = &candidates[0];
@@ -232,6 +232,6 @@ mod tests {
             "single",
             &["vmlinuz-linux", "initramfs-linux.img"],
         );
-        assert_eq!(candidates(&system, "vmlinuz-linux"), []);
+        assert_eq!(candidates(&system), []);
     }
 }

@@ -18,6 +18,8 @@ embed_dir!(pub static PLASMA = "../../dotfiles/plasma");
 embed_dir!(pub static YAZI = "../../dotfiles/yazi");
 embed_dir!(pub static ZSH = "../../dotfiles/zsh");
 
+embed_dir!(pub static BOOT_LOADER_ASSETS = "../../dotfiles/assets/boot-loader");
+embed_dir!(pub static KERNEL_ASSETS = "../../dotfiles/assets/kernel");
 embed_dir!(pub static BOOT_GUARD_ASSETS = "../../dotfiles/assets/boot-guard");
 embed_dir!(pub static BOOT_RESCUE_ASSETS = "../../dotfiles/assets/boot-rescue");
 embed_dir!(pub static BOOTVINE_ASSETS = "../../dotfiles/assets/bootvine");
@@ -26,7 +28,6 @@ embed_dir!(pub static HIBERNATION_ASSETS = "../../dotfiles/assets/hibernation");
 embed_dir!(pub static KDE_PLASMA_ASSETS = "../../dotfiles/assets/kde-plasma");
 embed_dir!(pub static MAINTENANCE_ASSETS = "../../dotfiles/assets/maintenance");
 embed_dir!(pub static WALLPAPER_ASSETS = "../../dotfiles/assets/wallpapers");
-embed_dir!(pub static REFIND_ASSETS = "../../dotfiles/assets/refind");
 embed_dir!(pub static SNAPSHOTS_ASSETS = "../../dotfiles/assets/snapshots");
 embed_dir!(pub static SYSTEM_TUNING_ASSETS = "../../dotfiles/assets/system-tuning");
 embed_dir!(pub static BATTERY_ASSETS = "../../dotfiles/assets/battery");

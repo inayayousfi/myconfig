@@ -1,6 +1,6 @@
 //! The unified kernel images of an encrypted system, on the EFI system partition because
-//! rEFInd cannot read the encrypted system partition: the normal one that mkinitcpio
-//! builds, `EFI/Linux/inayos-linux.efi`, and the "Previous system" one the guard builds
+//! systemd-boot cannot read the encrypted system partition: the normal one that mkinitcpio
+//! builds, `EFI/inayos/normal.efi`, and the "Previous system" one the guard builds
 //! from a snapshot, `EFI/inayos/previous.efi`.
 //!
 //! A unified kernel image is a PE file whose sections hold the kernel (`.linux`), the
@@ -12,13 +12,14 @@ use crate::{
     boot_files::option_value,
     checks::{has_modules, kernel_version, signature_failures},
     encryption::Volume,
-    refind_conf,
+    entries,
     snapshots::PreviousSystem,
     system::{System, read_text},
 };
 
-/// The normal image, from the top of the EFI system partition.
-pub const NORMAL: &str = "EFI/Linux/inayos-linux.efi";
+/// The normal image, from the top of the EFI system partition. It is not in `EFI/Linux`,
+/// where systemd-boot would add an entry for it by itself, without tries.
+pub const NORMAL: &str = "EFI/inayos/normal.efi";
 /// The "Previous system" image, from the top of the EFI system partition.
 pub const PREVIOUS: &str = "EFI/inayos/previous.efi";
 /// The kernel options mkinitcpio puts in the normal image.
@@ -105,7 +106,7 @@ pub fn normal_failures(system: &dyn System, image: &Path, volumes: &[Volume]) ->
         Ok(bytes) => bytes,
         Err(error) => {
             failures.push(format!(
-                "{shown} cannot be read, so rEFInd cannot start InayOS: {error}"
+                "{shown} cannot be read, so InayOS cannot start: {error}"
             ));
             return failures;
         }
@@ -207,7 +208,7 @@ pub fn build_previous(
     output: &Path,
     signed: bool,
 ) -> Result<(), String> {
-    let cmdline = refind_conf::previous_cmdline(previous, normal)
+    let cmdline = entries::previous_cmdline(previous, normal)
         .ok_or_else(|| format!("{KERNEL_CMDLINE} has no root= option"))?;
     let building: PathBuf = output.with_extension("efi.new");
     if let Some(folder) = output.parent() {
@@ -349,16 +350,13 @@ pub(crate) mod tests {
             (".linux", &kernel_image("7.3.4-arch1-2")),
             (".initrd", b"cpio"),
         ]);
-        system.file("/efi/EFI/Linux/inayos-linux.efi", &uki);
+        system.file("/efi/EFI/inayos/normal.efi", &uki);
         system.respond(
             "lsinitcpio /run/inayos-guard/initrd.img",
             ok("usr/lib/modules/7.3.4-arch1-2/kernel/drivers/block/virtio_blk.ko.zst\n"),
         );
-        let failures = normal_failures(
-            &system,
-            Path::new("/efi/EFI/Linux/inayos-linux.efi"),
-            &volumes(),
-        );
+        let failures =
+            normal_failures(&system, Path::new("/efi/EFI/inayos/normal.efi"), &volumes());
         assert_eq!(failures, Vec::<String>::new());
         assert!(!system.exists(Path::new("/run/inayos-guard/initrd.img")));
     }
@@ -372,17 +370,14 @@ pub(crate) mod tests {
             (".linux", &kernel_image("7.3.4-arch1-2")),
             (".initrd", b"cpio"),
         ]);
-        system.file("/efi/EFI/Linux/inayos-linux.efi", &uki);
+        system.file("/efi/EFI/inayos/normal.efi", &uki);
         system.respond("lsinitcpio /run/inayos-guard/initrd.img", ok("usr/\n"));
-        let failures = normal_failures(
-            &system,
-            Path::new("/efi/EFI/Linux/inayos-linux.efi"),
-            &volumes(),
-        );
+        let failures =
+            normal_failures(&system, Path::new("/efi/EFI/inayos/normal.efi"), &volumes());
         assert_eq!(
             failures,
             [
-                "the initramfs inside /efi/EFI/Linux/inayos-linux.efi holds no kernel modules of 7.3.4-arch1-2, the version of its kernel"
+                "the initramfs inside /efi/EFI/inayos/normal.efi holds no kernel modules of 7.3.4-arch1-2, the version of its kernel"
             ]
         );
     }

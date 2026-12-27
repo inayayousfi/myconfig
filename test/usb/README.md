@@ -54,7 +54,7 @@ Its runtime comes from the Arch packages its Linux release names: `python`, `pys
 - Sway, Ghostty, Mesa and a font for the session;
 - the libraries that the installer's screens load when they start: `wayland` for the Wayland client and cursor libraries, and `libxkbcommon`;
 - the Axidev OSK runtime;
-- the repair tools: `testdisk` (with `photorec`), `ddrescue`, `smartmontools`, `efibootmgr`, `sbctl`, `refind`, `snapper`, `mkinitcpio`, `arch-install-scripts`, `btrfs-progs`, `e2fsprogs`, `dosfstools` and `gptfdisk`;
+- the repair tools: `testdisk` (with `photorec`), `ddrescue`, `smartmontools`, `efibootmgr`, `sbctl`, `snapper`, `mkinitcpio`, `arch-install-scripts`, `btrfs-progs`, `e2fsprogs`, `dosfstools` and `gptfdisk`;
 - `cryptsetup` and `tpm2-tss`, with which the installer formats the encrypted volumes and enrolls the TPM;
 - `ntfs-3g`, whose `ntfs-3g.probe` and `ntfsresize` the installer uses to check and shrink the Windows partition;
 - Epiphany, the browser for the Arch wiki.

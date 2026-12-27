@@ -1554,6 +1554,7 @@ version = "0.54.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
 ]
 
@@ -1581,6 +1582,7 @@ dependencies = [
  "clap",
  "iced",
  "inayos-install-core",
+ "inayos-theme",
  "qrcode",
 ]
 
@@ -1616,6 +1618,13 @@ name = "inayos-news-app"
 version = "0.54.0"
 dependencies = [
  "roxmltree",
+]
+
+[[package]]
+name = "inayos-theme"
+version = "0.54.0"
+dependencies = [
+ "iced",
 ]
 
 [[package]]

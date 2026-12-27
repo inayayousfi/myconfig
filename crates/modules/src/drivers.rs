@@ -14,7 +14,9 @@
 use xshell::cmd;
 
 use crate::{
-    Context, Footprint, Module, ModuleResult, Need, ServiceScope, Setting, context::named_spec,
+    Context, Footprint, Kernel, Module, ModuleResult, Need, ServiceScope, Setting,
+    context::named_spec,
+    kernel::{NVIDIA_DRIVER, REPOSITORY_NAME, is_signed},
     support::read_system_file,
 };
 
@@ -57,6 +59,8 @@ pub(crate) struct Machine {
     /// The PCI device ids of the NVIDIA graphics cards, read from the hardware because the
     /// driver bound to them may be missing or the wrong one.
     pub nvidia_cards: Vec<u16>,
+    /// Whether the machine starts the signed kernel, which has its own NVIDIA module.
+    pub signed_kernel: bool,
     pub bluetooth: bool,
     pub battery: bool,
     /// Whether the firmware lists updatable parts in its EFI System Resource Table, which
@@ -159,7 +163,11 @@ pub(crate) fn rules(machine: &Machine) -> Vec<(&'static str, String)> {
     }
     for card in &machine.nvidia_cards {
         let vulkan: &[&'static str] = if *card >= FIRST_SUPPORTED_NVIDIA {
-            &["nvidia-open", "nvidia-utils", "lib32-nvidia-utils"]
+            if machine.signed_kernel {
+                &NVIDIA_DRIVER
+            } else {
+                &["nvidia-open", "nvidia-utils", "lib32-nvidia-utils"]
+            }
         } else {
             &["vulkan-nouveau", "lib32-vulkan-nouveau"]
         };
@@ -258,6 +266,7 @@ fn read_machine(ctx: &Context) -> ModuleResult<Machine> {
         cpu_vendor,
         pci_drivers,
         nvidia_cards,
+        signed_kernel: is_signed(ctx)?,
         bluetooth,
         battery,
         firmware_updates,
@@ -354,7 +363,7 @@ impl Module for Drivers {
     }
 
     fn needs(&self) -> &'static [Need] {
-        &[Need::Hard("base")]
+        &[Need::Hard("base"), Need::Soft(Kernel::NAME)]
     }
 
     fn footprint(&self, _ctx: &Context) -> Footprint {
@@ -380,7 +389,13 @@ impl Module for Drivers {
             // pacman knows the packages of a repository only once it read its database.
             ctx.packages().refresh(ctx)?;
         }
-        ctx.install_named_packages(&plan.names())?;
+        let signed_kernel = is_signed(ctx)?;
+        let (signed_driver, others): (Vec<String>, Vec<String>) = plan
+            .names()
+            .into_iter()
+            .partition(|name| signed_kernel && NVIDIA_DRIVER.contains(&name.as_str()));
+        ctx.install_named_packages(&others)?;
+        ctx.install_named_packages_from(Some(REPOSITORY_NAME), &signed_driver)?;
         if plan.bluetooth {
             ctx.enable_service(BLUETOOTH_SERVICE, ServiceScope::System)?;
             let _ = ctx.start_service(BLUETOOTH_SERVICE, ServiceScope::System)?;
@@ -465,6 +480,7 @@ iwlwifi 0000:00:14.3: Direct firmware load for iwlwifi-so-a0-gf-a0-89.ucode fail
             .map(str::to_owned)
             .to_vec(),
             nvidia_cards: Vec::new(),
+            signed_kernel: false,
             bluetooth: true,
             battery: true,
             firmware_updates: true,

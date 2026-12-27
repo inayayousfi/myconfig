@@ -32,7 +32,6 @@ ddrescue
 smartmontools
 efibootmgr
 sbctl
-refind
 snapper
 mkinitcpio
 arch-install-scripts

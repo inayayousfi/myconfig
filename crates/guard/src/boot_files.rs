@@ -1,136 +1,145 @@
-//! The files rEFInd starts on this machine: its own EFI binaries on the EFI system
-//! partition, and each kernel in /boot with its boot images and the kernel options of
-//! /boot/refind_linux.conf.
+//! What starts InayOS on this machine: systemd-boot on the EFI system partition, and each
+//! kernel in /boot with its boot image. systemd-boot reads only the EFI system partition,
+//! so the guard keeps copies of the kernels and boot images there.
+//!
+//! A copy's name holds a part of its SHA-256 sum. A changed file is a new copy, so an entry
+//! always names a kernel and a boot image that belong together, even when the power goes
+//! out between two writes.
 use std::path::{Path, PathBuf};
 
-use crate::{
-    Error,
-    system::{System, read_text},
-};
+use sha2::{Digest, Sha256};
 
-/// The mount points where the EFI system partition can be, in the order refind-install
-/// looks at them.
+use crate::{Error, system::System};
+
+/// The mount points where the EFI system partition can be.
 pub const ESP_MOUNTS: [&str; 3] = ["/efi", "/boot/efi", "/boot"];
 pub const BOOT: &str = "/boot";
-pub const REFIND_LINUX_CONFIG: &str = "/boot/refind_linux.conf";
+/// systemd-boot's configuration, from the top of the EFI system partition.
+const LOADER_CONFIG: &str = "loader/loader.conf";
+/// The systemd-boot that CachyOS signed, which starts its signed kernel, and the one from
+/// the systemd package. Only one of them is installed.
+const LOADERS: [&str; 2] = [
+    "EFI/cachyos-eac/systemd-bootx64.efi",
+    "EFI/systemd/systemd-bootx64.efi",
+];
+/// The kernels that CachyOS signed and Arch's, in the order of `LOADERS`.
+const KERNELS: [&str; 2] = ["vmlinuz-linux-cachyos-eac", "vmlinuz-linux"];
+/// The guard's copies, from the top of the EFI system partition.
+const COPIES: &str = "EFI/inayos/boot";
 
-/// A kernel rEFInd finds in /boot, and the boot images it starts it with.
+/// A kernel in /boot, and the boot image it starts with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kernel {
     /// The kernel's file name, such as `vmlinuz-linux`.
     pub file: String,
     pub image: PathBuf,
-    /// The boot images of this kernel that exist: `initramfs-<name>.img` and its fallback.
-    pub initramfs: Vec<PathBuf>,
-    /// The `initramfs-<name>.img` that rEFInd passes by default.
-    pub main_initramfs: PathBuf,
-}
-
-impl Kernel {
-    /// The part of the file name after `vmlinuz-`, such as `linux`.
-    pub fn name(&self) -> &str {
-        self.file.strip_prefix("vmlinuz-").unwrap_or(&self.file)
-    }
+    pub initramfs: PathBuf,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BootFiles {
-    /// The folder of rEFInd on the EFI system partition, such as `/efi/EFI/refind`.
-    pub refind_dir: PathBuf,
-    /// rEFInd, its drivers and the EFI tools it shows.
-    pub efi_binaries: Vec<PathBuf>,
-    pub kernels: Vec<Kernel>,
-    /// The kernel options of each entry of /boot/refind_linux.conf, or None when the file
-    /// is missing.
-    pub options: Option<Vec<String>>,
+    /// Where the EFI system partition is mounted.
+    pub esp: PathBuf,
+    /// The systemd-boot that the firmware starts, or None when it is missing.
+    pub loader: Option<PathBuf>,
+    /// The kernel of the normal entry, or None when /boot holds none.
+    pub kernel: Option<Kernel>,
 }
 
-impl BootFiles {
-    /// The kernel that rEFInd's normal InayOS entry starts: `vmlinuz-linux`, or the first
-    /// kernel in /boot when the machine has another one.
-    pub fn normal_kernel(&self) -> Option<&Kernel> {
-        self.kernels
+/// The name of the boot image that belongs to the kernel `file`.
+pub fn initramfs_name(file: &str) -> String {
+    format!(
+        "initramfs-{}.img",
+        file.strip_prefix("vmlinuz-").unwrap_or(file)
+    )
+}
+
+/// The kernel to start among `names`, the files of a /boot folder: the one that belongs to
+/// the systemd-boot of this machine, or another when it is the only one. A machine can hold
+/// both kernels, because the running one is never uninstalled.
+pub fn preferred_kernel<'a>(system: &dyn System, names: &'a [String]) -> Option<&'a String> {
+    let own = KERNELS.iter().zip(LOADERS).find_map(|(kernel, loader)| {
+        ESP_MOUNTS
             .iter()
-            .find(|kernel| kernel.file == "vmlinuz-linux")
-            .or_else(|| self.kernels.first())
-    }
-}
-
-/// The rEFInd folder on the EFI system partition, the first of `ESP_MOUNTS` that holds
-/// `EFI/refind/refind.conf`.
-pub fn refind_dir(system: &dyn System) -> Result<PathBuf, Error> {
-    ESP_MOUNTS
-        .iter()
-        .map(|mount| Path::new(mount).join("EFI/refind"))
-        .find(|folder| system.exists(&folder.join("refind.conf")))
-        .ok_or(Error::NoRefind)
-}
-
-/// The `.efi` files in `folder`, or none when the folder is missing.
-fn efi_files(system: &dyn System, folder: &Path) -> Vec<PathBuf> {
-    system
-        .list(folder)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|name| name.to_ascii_lowercase().ends_with(".efi"))
-        .map(|name| folder.join(name))
-        .collect()
+            .any(|esp| system.exists(&Path::new(esp).join(loader)))
+            .then_some(kernel)
+    });
+    own.into_iter()
+        .chain(&KERNELS)
+        .find_map(|kernel| names.iter().find(|name| name == kernel))
+        .or_else(|| names.iter().find(|name| name.starts_with("vmlinuz-")))
 }
 
 pub fn find(system: &dyn System) -> Result<BootFiles, Error> {
-    let refind_dir = refind_dir(system)?;
-    let mut efi_binaries = vec![refind_dir.join("refind_x64.efi")];
-    efi_binaries.extend(efi_files(system, &refind_dir.join("drivers_x64")));
-    if let Some(efi) = refind_dir.parent() {
-        efi_binaries.extend(efi_files(system, &efi.join("tools")));
-    }
+    let esp = ESP_MOUNTS
+        .iter()
+        .map(PathBuf::from)
+        .find(|esp| system.exists(&esp.join(LOADER_CONFIG)))
+        .ok_or(Error::NoLoader)?;
     let boot = Path::new(BOOT);
     let names = system.list(boot).map_err(|source| Error::Read {
         path: boot.to_owned(),
         source,
     })?;
-    let kernels = names
-        .iter()
-        .filter(|name| name.starts_with("vmlinuz-"))
-        .map(|file| {
-            let name = file.trim_start_matches("vmlinuz-");
-            let main_initramfs = boot.join(format!("initramfs-{name}.img"));
-            let fallback = boot.join(format!("initramfs-{name}-fallback.img"));
-            let initramfs = [&main_initramfs, &fallback]
-                .into_iter()
-                .filter(|path| system.exists(path))
-                .cloned()
-                .collect();
-            Kernel {
-                file: file.clone(),
-                image: boot.join(file),
-                initramfs,
-                main_initramfs,
-            }
-        })
-        .collect();
-    let options = read_text(system, Path::new(REFIND_LINUX_CONFIG))
-        .ok()
-        .map(|config| entry_options(&config));
     Ok(BootFiles {
-        refind_dir,
-        efi_binaries,
-        kernels,
-        options,
+        loader: LOADERS
+            .iter()
+            .map(|loader| esp.join(loader))
+            .find(|loader| system.exists(loader)),
+        kernel: preferred_kernel(system, &names).map(|file| Kernel {
+            file: file.clone(),
+            image: boot.join(file),
+            initramfs: boot.join(initramfs_name(file)),
+        }),
+        esp,
     })
 }
 
-/// The kernel options of each entry of `refind_linux.conf`: lines with a quoted title and
-/// quoted options, comments left out.
-pub fn entry_options(config: &str) -> Vec<String> {
-    config
-        .lines()
-        .filter(|line| !line.trim_start().starts_with('#'))
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split('"').collect();
-            (fields.len() >= 5).then(|| fields[3].to_owned())
-        })
+/// The SHA-256 sum of `contents`, shortened to the length that tells the copies apart.
+pub fn short_sum(contents: &[u8]) -> String {
+    Sha256::digest(contents)[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+/// Copies `source` to the EFI system partition `esp`, and returns the copy's path from the
+/// top of the partition. A copy that is there and intact stays. Returns the failure in
+/// plain words.
+pub fn copy(system: &dyn System, esp: &Path, source: &Path) -> Result<PathBuf, String> {
+    let shown = source.display();
+    let contents = system
+        .read(source)
+        .map_err(|error| format!("{shown} cannot be read: {error}"))?;
+    let name = source.file_name().unwrap_or_default().to_string_lossy();
+    let copy = Path::new(COPIES).join(format!("{}-{name}", short_sum(&contents)));
+    let target = esp.join(&copy);
+    if system.read(&target).is_ok_and(|there| there == contents) {
+        return Ok(copy);
+    }
+    system
+        .create_dir_all(&esp.join(COPIES))
+        .and_then(|()| system.write_atomic(&target, &contents, 0o644))
+        .map_err(|error| {
+            // A full partition leaves a part of the file behind.
+            let _ = system.remove_file(&target.with_file_name(format!(
+                ".{}.new",
+                target.file_name().unwrap_or_default().to_string_lossy()
+            )));
+            format!("{shown} cannot be copied to {}: {error}", esp.display())
+        })?;
+    Ok(copy)
+}
+
+/// Removes the copies that are not in `used`, paths from the top of the partition.
+pub fn remove_unused(system: &dyn System, esp: &Path, used: &[PathBuf]) {
+    for name in system.list(&esp.join(COPIES)).unwrap_or_default() {
+        let copy = Path::new(COPIES).join(name);
+        if !used.contains(&copy) {
+            // A copy that stays only takes room, and the next check tries again.
+            let _ = system.remove_file(&esp.join(copy));
+        }
+    }
 }
 
 /// The value of the kernel option `name` in `options`, such as `UUID=1234` for `root`.
@@ -138,18 +147,4 @@ pub fn option_value<'a>(options: &'a str, name: &str) -> Option<&'a str> {
     options
         .split_whitespace()
         .find_map(|option| option.strip_prefix(name)?.strip_prefix('='))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn entry_options_reads_each_quoted_entry_and_skips_comments() {
-        let config = "# \"a\" \"comment\"\n\"Boot with standard options\"  \"root=UUID=1 rw quiet\"\n\"Boot to single-user mode\"    \"root=UUID=1 rw single\"\n";
-        assert_eq!(
-            entry_options(config),
-            ["root=UUID=1 rw quiet", "root=UUID=1 rw single"]
-        );
-    }
 }

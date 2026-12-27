@@ -10,7 +10,7 @@ The module installs the packages that this machine's hardware needs, and only th
 - **Software that no driver loads.** A short table in `rules` adds, by kind of hardware:
   - the microcode of the processor, `amd-ucode` or `intel-ucode`, from `vendor_id` in `/proc/cpuinfo`;
   - the Vulkan driver of the graphics driver in use, with its 32-bit build for 32-bit games: `vulkan-radeon` for `amdgpu`, and `vulkan-intel` with `intel-media-driver` for `i915` and `xe`;
-  - for an NVIDIA graphics card, `nvidia-open` with `nvidia-utils` when NVIDIA's current driver supports the card, and `vulkan-nouveau` for the older cards, with their 32-bit builds. The PCI device id of the card tells which;
+  - for an NVIDIA graphics card, `nvidia-open` with `nvidia-utils` when NVIDIA's current driver supports the card, and `vulkan-nouveau` for the older cards, with their 32-bit builds. The PCI device id of the card tells which. With the signed kernel, the driver built for it replaces `nvidia-open`, as `docs/kernel.md` describes;
   - `vulkan-swrast`, which draws with the processor, when no graphics card has a rule, such as in a virtual machine;
   - `bluez`, with `bluetooth.service` enabled, when `/sys/class/bluetooth` has a controller;
   - `power-profiles-daemon`, for Plasma's power modes, when a power supply is a battery;
@@ -35,7 +35,7 @@ The module knows its package names only when it runs, so it records each one as 
 - `inayos drivers check` runs the module's verify: it lists each needed package and why, and fails when one is missing.
 - `inayos drivers install` runs its install.
 
-Updates come with `pacman -Syu`, like every other package.
+Updates come with `pacman -Syu`, like every other package, except the NVIDIA driver of the signed kernel, which `inayos update` updates.
 
 ## Verify
 

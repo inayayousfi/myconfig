@@ -5723,3 +5723,42 @@ esac"#,
     assert!(proton.join("updated").exists());
     assert_eq!(fs::read_to_string(&marker).unwrap(), "steam");
 }
+
+/// The fakes cannot show that UPower applies the limit or powers the system off.
+#[test]
+fn the_battery_module_keeps_a_charge_limit_that_the_person_turned_off() {
+    const CHARGE_LIMIT: &str = "/var/lib/upower/charging-threshold-status";
+    let sandbox = Sandbox::new("battery");
+    system(&sandbox);
+    let root = sandbox.root.join("system");
+    let modules: [&dyn Module; 1] = [&crate::Battery];
+    let io = Answers::new(None);
+    let install = || {
+        // Its verify also looks for the program of the inayos package, which this system lacks.
+        let _ = sandbox.with_mode(&io, RunMode::Installer, |ctx| {
+            runner::install(ctx, &modules, &modules)
+        });
+    };
+    install();
+    // UPower takes the limit as on only when the file holds this one character.
+    assert_eq!(system_file(&sandbox, CHARGE_LIMIT).as_deref(), Some("1"));
+    assert!(enabled(
+        &sandbox,
+        ServiceScope::User,
+        "inayos-battery.service"
+    ));
+
+    fs::write(root.join(&CHARGE_LIMIT[1..]), "0").unwrap();
+    install();
+    assert_eq!(system_file(&sandbox, CHARGE_LIMIT).as_deref(), Some("0"));
+
+    sandbox
+        .with(&io, |ctx| runner::remove(ctx, &modules, &modules, false))
+        .unwrap();
+    assert_eq!(system_file(&sandbox, CHARGE_LIMIT), None);
+    assert!(!enabled(
+        &sandbox,
+        ServiceScope::User,
+        "inayos-battery.service"
+    ));
+}

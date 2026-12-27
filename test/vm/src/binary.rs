@@ -144,7 +144,8 @@ fn recipes(os: Os) -> &'static [Recipe] {
             launch: Launch::Linux,
         }],
         // The Arch guest builds the USB stick, which carries the installer, and the InayOS
-        // desktop installer, boot guard and news reader that the inayos package holds. The
+        // desktop installer, boot guard, news reader and battery
+        // notifier that the inayos package holds. The
         // installer's screens need the system C library of the live system.
         Os::Arch => &[
             Recipe {
@@ -173,6 +174,13 @@ fn recipes(os: Os) -> &'static [Recipe] {
                 executable: "inayos-news",
                 target: MUSL_TARGET,
                 guest_path: "inayos-news",
+                launch: Launch::Linux,
+            },
+            Recipe {
+                package: "inayos-battery-app",
+                executable: "inayos-battery",
+                target: MUSL_TARGET,
+                guest_path: "inayos-battery",
                 launch: Launch::Linux,
             },
         ],

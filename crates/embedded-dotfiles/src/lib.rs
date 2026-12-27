@@ -29,6 +29,7 @@ embed_dir!(pub static WALLPAPER_ASSETS = "../../dotfiles/assets/wallpapers");
 embed_dir!(pub static REFIND_ASSETS = "../../dotfiles/assets/refind");
 embed_dir!(pub static SNAPSHOTS_ASSETS = "../../dotfiles/assets/snapshots");
 embed_dir!(pub static SYSTEM_TUNING_ASSETS = "../../dotfiles/assets/system-tuning");
+embed_dir!(pub static BATTERY_ASSETS = "../../dotfiles/assets/battery");
 embed_dir!(pub static WAKE_SOURCES_ASSETS = "../../dotfiles/assets/wake-sources");
 embed_dir!(pub static WINDOWS_ASSETS = "../../dotfiles/assets/windows");
 

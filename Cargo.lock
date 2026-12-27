@@ -1545,6 +1545,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "inayos-battery-app"
+version = "0.54.0"
+
+[[package]]
 name = "inayos-guard"
 version = "0.54.0"
 dependencies = [

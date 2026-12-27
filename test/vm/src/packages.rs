@@ -19,10 +19,11 @@ const PLACEHOLDER: &str = "INAYOS-PLACEHOLDER";
 /// The repository's database, which names the repository `inayos`.
 pub const DATABASE: &str = "inayos.db.tar.zst";
 /// Each program of the `inayos` package: the binary cargo builds, and its name in the package.
-const PROGRAMS: [(&str, &str); 3] = [
+const PROGRAMS: [(&str, &str); 4] = [
     ("inayos-arch-desktop", "inayos"),
     ("inayos-guard", "inayos-guard"),
     ("inayos-news", "inayos-news"),
+    ("inayos-battery", "inayos-battery"),
 ];
 
 #[derive(Debug, thiserror::Error)]

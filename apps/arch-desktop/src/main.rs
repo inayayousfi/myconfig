@@ -24,6 +24,7 @@ static MODULES: &[&dyn Module] = &[
     // Before the modules that set KDE defaults, because it installs Plasma and its
     // kreadconfig6 and kwriteconfig6.
     &KdePlasma,
+    &Battery,
     &Media,
     &Ssh { keys_only: false },
     &Cli,
@@ -189,6 +190,7 @@ mod tests {
             "inayos-repository",
             "system-tuning",
             "wake-sources",
+            "battery",
             "axidev-osk",
             "ghostty",
             "kde-plasma",

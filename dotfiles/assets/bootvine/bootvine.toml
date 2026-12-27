@@ -1,67 +1,74 @@
 # Lilas colors for bootvine. The console shows its 16 colors, which the
 # bootvine module sets to the Ghostty palette through the kernel options
-# vt.default_red, vt.default_grn and vt.default_blu: magenta is #ff4ead,
-# light-magenta #ff85c8, green #9ee6c8 and light-red #ff9ab0.
+# vt.default_red, vt.default_grn and vt.default_blu: 5 is #ff4ead, 13 is #ff85c8,
+# 2 is #9ee6c8 and 9 is #ff9ab0.
 
 [colors.header]
-origin = "white"
-separators = "dark-gray"
-total-time = "light-magenta"
+origin = 15
+separators = 8
+total-time = 13
+segment-text = 0
+host-background = 7
+system-background = 5
+generation-background = 13
+kernel-background = 2
 
 [colors.stages]
-branches = "dark-gray"
-finished-label = "gray"
-finished-time = "green"
-unit-count = "gray"
-failed-count = "light-red"
-current = "light-magenta"
+branches = 8
+finished-label = 7
+finished-time = 2
+unit-count = 7
+failed-count = 9
+current = 13
 
 [colors.tree]
-branches = "dark-gray"
-columns = "dark-gray"
-target = "magenta"
-current-stage = "light-magenta"
-reached-stage = "green"
-running-unit = "white"
-running-marker = "magenta"
-waiting-unit = "gray"
-finished-unit = "dark-gray"
-finished-marker = "green"
-failed-unit = "light-red"
-overflow = "gray"
+branches = 8
+columns = 8
+target = 5
+current-stage = 13
+reached-stage = 2
+running-unit = 15
+running-marker = 5
+waiting-unit = 7
+waiting-marker = 7
+finished-unit = 8
+finished-marker = 2
+failed-unit = 9
+overflow = 7
 
 [colors.timeline]
-rule = "dark-gray"
-title = "gray"
-axis = "dark-gray"
-milestone = "light-magenta"
-finished = "green"
-finished-label = "gray"
-failed = "light-red"
-queued-bar = "dark-gray"
-running = "magenta"
-running-label = "white"
+rule = 8
+title = 7
+axis = 8
+milestone = 13
+finished = 2
+finished-label = 7
+failed = 9
+queued-bar = 8
+running = 5
+running-label = 15
 
 [colors.failures]
-rule = "dark-gray"
-title = "light-red"
-unit = "light-red"
-reason = "white"
-log = "gray"
-overflow = "dark-gray"
+rule = 8
+title = 9
+unit = 9
+error-line = 9
+warning-line = 13
+log = 7
+reason = 15
+overflow = 8
 
 [colors.footer]
-rule = "dark-gray"
-done = "green"
-running = "magenta"
-waiting = "gray"
-failed = "light-red"
-no-failures = "gray"
+rule = 8
+done = 2
+running = 5
+waiting = 7
+failed = 9
+no-failures = 7
 
 [colors.password]
-frame = "magenta"
-message = "white"
-hint = "dark-gray"
-checking = "light-magenta"
-rejected = "light-red"
-backdrop = "dark-gray"
+frame = 5
+message = 15
+hint = 8
+checking = 13
+backdrop = 8

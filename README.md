@@ -60,10 +60,10 @@ The same commands work through the install script, such as `curl -fsSL .../insta
 
 On the InayOS desktop, these programs are there too:
 
-| Program | What it does |
-| --- | --- |
-| `inayos-news` | shows the Arch news you have not read |
-| `inayos-multi-boot` | restarts once into another system |
+| Program               | What it does                                                        |
+| --------------------- | ------------------------------------------------------------------- |
+| `inayos-news`         | shows the Arch news you have not read                               |
+| `inayos-multi-boot`   | restarts once into another system                                   |
 | `inayos-recovery-key` | makes an encrypted disk open by itself again, with the recovery key |
 
 The USB stick has `inayos-installer-iso`, which installs the system, and `inayos-rollback`, which puts an installed system back to an earlier state.

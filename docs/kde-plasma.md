@@ -78,7 +78,7 @@ The session menu shows a one-color Tux in the bar's text color. The drawing come
 
 The tray keeps every Plasma widget in its popup, so the bar shows only the icons of applications.
 
-The first run replaces every existing panel. Later runs add bars for new displays and reset the managed ones. `inayos-plasma-layout.service` runs the command at each Plasma login.
+The first run replaces every existing panel. Later runs add bars for new displays and reset the managed ones. `inayos-plasma-layout.service` runs the command at each Plasma login. Plasma accepts scripts before it has loaded its desktops, and loses the panels that such a script makes, so the command first waits until a desktop exists.
 
 The install also runs the command, which changes the panels only while Plasma runs. In installer mode the install does not run it.
 

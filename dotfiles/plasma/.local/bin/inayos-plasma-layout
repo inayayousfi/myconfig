@@ -2,7 +2,7 @@
 
 # Creates the top bar and dock on every display through Plasma's scripting
 # interface. Set INAYOS_PLASMA_ENSURE_OVERVIEW=1 to pin the Overview icon again.
-# Exits 75 when KDE Plasma is not running.
+# Exits 75 when KDE Plasma is not running, or has not loaded its desktops in a minute.
 
 set -euo pipefail
 
@@ -21,7 +21,25 @@ command -v qdbus6 >/dev/null 2>&1 || {
     printf 'Plasma layout script not found: %s\n' "$layout" >&2
     exit 1
 }
+evaluate() {
+    qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$1"
+}
+
+# Plasma accepts scripts before it has loaded its desktops, and then loses the bars that a
+# script made. activityIds lists the desktops without creating any.
+plasma_loaded() {
+    [ "$(evaluate 'print(activityIds.length > 0)' 2>/dev/null)" = true ]
+}
+
 qdbus6 org.kde.plasmashell /PlasmaShell >/dev/null 2>&1 || exit 75
+deadline=$((SECONDS + ${INAYOS_PLASMA_LOAD_SECONDS:-60}))
+until plasma_loaded; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+        printf 'KDE Plasma has not loaded its desktops\n' >&2
+        exit 75
+    fi
+    sleep 0.5
+done
 
 first_run=true
 [ ! -s "$state_file" ] || first_run=false
@@ -32,7 +50,7 @@ ensure_overview=false
 script="const inayosFirstRun = $first_run;
 const inayosEnsureOverview = $ensure_overview;
 $(<"$layout")"
-output="$(qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$script")"
+output="$(evaluate "$script")"
 
 case "$output" in
     *INAYOS_PLASMA_LAYOUT=ok:version=*)
@@ -55,7 +73,7 @@ esac
 
 # Plasma resets the settings of a tray created during the run when the
 # script ends, so a second run, on the bars that now exist, sets them.
-second="$(qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "${script/const inayosFirstRun = true;/const inayosFirstRun = false;}")"
+second="$(evaluate "${script/const inayosFirstRun = true;/const inayosFirstRun = false;}")"
 case "$second" in
     *INAYOS_PLASMA_LAYOUT=ok:*) ;;
     *)

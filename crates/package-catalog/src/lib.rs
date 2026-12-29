@@ -174,6 +174,7 @@ pub enum Package {
     FlatpakKcm,
     Qt6MultimediaFfmpeg,
     SmartVideoWallpaper,
+    BibataCursorTheme,
     Cups,
     SystemConfigPrinter,
     PrintManager,
@@ -578,6 +579,10 @@ pub const PACKAGE_NAMES: &[((Package, Platform), &str)] = &[
     (
         (Package::SmartVideoWallpaper, Platform::Aur),
         "plasma6-wallpapers-smart-video-wallpaper-reborn",
+    ),
+    (
+        (Package::BibataCursorTheme, Platform::Aur),
+        "bibata-cursor-theme-bin",
     ),
     ((Package::Cups, Platform::Pacman), "cups"),
     (

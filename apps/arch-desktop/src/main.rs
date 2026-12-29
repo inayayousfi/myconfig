@@ -24,6 +24,7 @@ static MODULES: &[&dyn Module] = &[
     // Before the modules that set KDE defaults, because it installs Plasma and its
     // kreadconfig6 and kwriteconfig6.
     &KdePlasma,
+    &Cursor,
     &Media,
     &Ssh { keys_only: false },
     &Cli,
@@ -190,6 +191,7 @@ mod tests {
             "axidev-osk",
             "ghostty",
             "kde-plasma",
+            "cursor",
             "printing",
             "refind",
             "kanata",

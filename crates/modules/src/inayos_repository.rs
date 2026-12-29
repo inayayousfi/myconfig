@@ -54,7 +54,7 @@ fn repository_config(on: bool) -> String {
     } else {
         "# The InayOS package repository, written by the inayos-repository module.\n\
          # It stays off: no InayOS release publishes a repository signed with the key that\n\
-         # this system trusts. A later `inayos install` turns it on once one does.\n"
+         # this system trusts. A later `inayos-setup install` turns it on once one does.\n"
             .to_owned()
     }
 }

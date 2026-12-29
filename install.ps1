@@ -1,20 +1,20 @@
 <#
 .SYNOPSIS
-    Installs the InayOS binary for Windows Workstation and opens it.
+    Installs the InayOS programs for Windows Workstation and opens the setup program.
 .DESCRIPTION
     Usage:
         irm https://raw.githubusercontent.com/inayayousfi/myconfig/main/install.ps1 | iex
         & ([scriptblock]::Create((irm https://raw.githubusercontent.com/inayayousfi/myconfig/main/install.ps1))) install
 
-    Every argument goes to the binary; with none, the binary opens its screen.
+    Every argument goes to the setup program; with none, it opens its screen.
 #>
 
 $ErrorActionPreference = 'Stop'
 
 $ReleaseUrl = if ($env:INAYOS_RELEASE_URL) { $env:INAYOS_RELEASE_URL } else { 'https://github.com/inayayousfi/myconfig/releases/latest/download' }
-$Asset = 'inayos-windows-x86_64-pc-windows-msvc.exe'
+$Asset = 'inayos-windows-x86_64.zip'
 $InstallDir = Join-Path $env:LOCALAPPDATA 'inayos'
-$Binary = Join-Path $InstallDir 'inayos.exe'
+$Setup = Join-Path $InstallDir 'inayos-windows-setup.exe'
 
 function Write-Log {
     param([string]$Message)
@@ -22,7 +22,7 @@ function Write-Log {
 }
 
 if (-not [Environment]::Is64BitOperatingSystem) {
-    throw 'Only x86_64 binaries are published.'
+    throw 'Only x86_64 programs are published.'
 }
 
 $download = Join-Path ([IO.Path]::GetTempPath()) "inayos-$PID"
@@ -39,13 +39,19 @@ try {
     }
 
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-    Move-Item -LiteralPath $file -Destination $Binary -Force
-    Unblock-File -LiteralPath $Binary
+    $programs = Join-Path $download 'programs'
+    Expand-Archive -LiteralPath $file -DestinationPath $programs
+    foreach ($program in Get-ChildItem -LiteralPath $programs -File) {
+        $target = Join-Path $InstallDir $program.Name
+        Move-Item -LiteralPath $program.FullName -Destination $target -Force
+        Unblock-File -LiteralPath $target
+    }
 } finally {
     Remove-Item -LiteralPath $download -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# Keep the binary on the user PATH, so `inayos verify` and `inayos remove` work later.
+# Keep the programs on the user PATH, so `inayos-windows-setup verify` and
+# `inayos-windows-update` work later.
 # The stored value is read and written raw, with its type: [Environment] would expand its
 # %NAME% references and store it as a plain string, which changes every other entry.
 $environment = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
@@ -81,9 +87,9 @@ if (@('RemoteSigned', 'Unrestricted', 'Bypass') -notcontains $policy) {
     }
 }
 
-Write-Log "Installed $Binary"
-& $Binary @args
+Write-Log "Installed $Setup"
+& $Setup @args
 # No `exit` here: under `irm | iex` it would close your PowerShell window.
 if ($LASTEXITCODE -ne 0) {
-    Write-Log "inayos exited with code $LASTEXITCODE"
+    Write-Log "inayos-windows-setup exited with code $LASTEXITCODE"
 }

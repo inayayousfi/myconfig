@@ -7,7 +7,7 @@ use xshell::cmd;
 use super::{PackageManager, foreign};
 use crate::{Context, Error, ModuleResult, support::with_temporary_directory};
 
-pub(super) struct Pacman;
+pub(crate) struct Pacman;
 
 impl PackageManager for Pacman {
     /// pacman installs the versions that its package lists name, which match the installed
@@ -20,16 +20,6 @@ impl PackageManager for Pacman {
             return Ok(());
         }
         ctx.run(cmd!(sh, "sudo pacman -Syu --noconfirm"))
-    }
-
-    fn update(&self, ctx: &Context) -> ModuleResult {
-        let sh = ctx.shell;
-        // paru also updates the AUR packages.
-        if ctx.find_program("paru").is_ok() {
-            ctx.run_in_terminal(cmd!(sh, "paru -Syu --noconfirm"))
-        } else {
-            ctx.run_in_terminal(cmd!(sh, "sudo pacman -Syu --noconfirm"))
-        }
     }
 
     fn installed(&self, ctx: &Context, spec: PackageSpec) -> ModuleResult<bool> {
@@ -135,7 +125,7 @@ impl PackageManager for Pacman {
 fn with_old_lists_advice(error: Error) -> Error {
     format!(
         "{error}. If a package was not found, the package lists are older than the mirrors: \
-         run `inayos update`, which updates the whole system, then install again"
+         run `inayos-update`, which updates the whole system, then install again"
     )
     .into()
 }

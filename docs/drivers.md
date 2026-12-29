@@ -1,6 +1,6 @@
 # Drivers
 
-This document describes the `drivers` module of the InayOS desktop profile, `crates/modules/src/drivers.rs`, and the `inayos drivers` command.
+This document describes the `drivers` module of the InayOS desktop profile, `crates/modules/src/drivers.rs`.
 
 The module installs the packages that this machine's hardware needs, and only those. It finds them from what the kernel saw, so the repository keeps no list of machines or devices.
 
@@ -32,10 +32,10 @@ The module knows its package names only when it runs, so it records each one as 
 
 ## Commands
 
-- `inayos drivers check` runs the module's verify: it lists each needed package and why, and fails when one is missing.
-- `inayos drivers install` runs its install.
+- `inayos-setup verify drivers` runs the module's verify: it lists each needed package and why, and fails when one is missing.
+- `inayos-setup install drivers` runs its install.
 
-Updates come with `pacman -Syu`, like every other package, except the NVIDIA driver of the signed kernel, which `inayos update` updates.
+Updates come with `pacman -Syu`, like every other package, except the NVIDIA driver of the signed kernel, which `inayos-update` updates.
 
 ## Verify
 

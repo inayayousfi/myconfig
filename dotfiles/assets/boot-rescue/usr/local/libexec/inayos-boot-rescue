@@ -207,8 +207,8 @@ run_claude() {
   print_console 'Waiting for the network to start Claude Code, a minute at most. Ctrl-C opens a shell.\n'
   on_console "$0" network || return 1
   runuser -u "$user" -- mkdir -p "$workdir"
-  if [ -x "$home/.local/bin/claude-config-helper" ]; then
-    runuser -u "$user" -- env HOME="$home" "$home/.local/bin/claude-config-helper" trust "$workdir" >/dev/null 2>&1
+  if [ -x /usr/bin/inayos-before-claude ]; then
+    runuser -u "$user" -- env HOME="$home" /usr/bin/inayos-before-claude "$workdir" >/dev/null 2>&1
   fi
   on_console runuser -u "$user" -- env -i --chdir="$workdir" HOME="$home" \
     USER="$user" LOGNAME="$user" TERM=linux LANG="${LANG:-C.UTF-8}" \

@@ -158,7 +158,10 @@ impl Module for Hibernation {
             // Install never deletes it: `remove` undoes this module's own swap file.
             SwapFile::Wrong(problem) => {
                 let fix = if ctx.was_created(Path::new(SWAP_FILE)) {
-                    format!("run `inayos remove {}`, then install again", Self::NAME)
+                    format!(
+                        "run `inayos-setup remove {}`, then install again",
+                        Self::NAME
+                    )
                 } else {
                     format!(
                         "turn it off with `sudo swapoff {SWAP_FILE}` when it is on, delete it, \

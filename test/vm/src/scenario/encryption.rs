@@ -214,13 +214,13 @@ impl Scenario {
         Ok(volumes)
     }
 
-    /// Checks that `inayos-guard status` reports the PCR 7 enrollment of the first boot.
+    /// Checks that `inayos-boot-guard status` reports the PCR 7 enrollment of the first boot.
     pub(super) fn check_guard_reports_pcr7(&mut self, user: &Guest) -> Result<(), StepError> {
         let status = user.run(&sudo(&format!("{GUARD} status")))?;
         self.write("guard-status-pcr7.txt", &status)?;
         if !checks::mentions_pcr7(&status) {
             return Err(StepError::Check(format!(
-                "inayos-guard status does not report the PCR 7 enrollment:\n{status}"
+                "inayos-boot-guard status does not report the PCR 7 enrollment:\n{status}"
             )));
         }
         Ok(())
@@ -527,13 +527,13 @@ impl Scenario {
     pub(super) fn prepare_firmware_update(&mut self, user: &Guest) -> Result<(), StepError> {
         println!("vm: preparing the volumes for a firmware update");
         user.run_logged(
-            &sudo(&format!("{GUARD} prepare-firmware-update")),
-            &self.log("guard-prepare-firmware-update"),
+            &sudo("/usr/bin/inayos-before-firmware-update"),
+            &self.log("before-firmware-update"),
         )?;
         for volume in self.volumes(user, "prepared")? {
             if !checks::has_temporary_token(&volume.tokens) {
                 return Err(StepError::Check(format!(
-                    "{}: prepare-firmware-update added no temporary TPM2 token",
+                    "{}: inayos-before-firmware-update added no temporary TPM2 token",
                     volume.device
                 )));
             }

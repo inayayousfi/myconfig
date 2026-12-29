@@ -2,26 +2,23 @@
 //! `PackageManager`, and the rest of the crate reaches it through `Context::packages`.
 mod apt;
 mod pacman;
-mod winget;
 
-use inayos_utils::{PackageSpec, PackageSystem};
+use inayos_utils::PackageSpec;
 
 use crate::{Context, Error, ModuleResult};
 
+pub(crate) use apt::Apt;
 #[cfg(all(test, unix))]
 pub(crate) use pacman::ensure_paru;
-pub(crate) use pacman::read_repository;
+pub(crate) use pacman::{Pacman, read_repository};
 
 /// The operations that installing and removing modules need from a package system.
 /// Installing and uninstalling here records nothing; `Context::install_packages` and
 /// `Context::uninstall_packages` record around them.
-pub(crate) trait PackageManager {
+pub trait PackageManager {
     /// Makes the package system ready to install, before the first module. It updates
     /// the installed packages only when nothing could be installed otherwise.
     fn prepare(&self, ctx: &Context) -> ModuleResult;
-
-    /// Updates every installed package.
-    fn update(&self, ctx: &Context) -> ModuleResult;
 
     fn installed(&self, ctx: &Context, spec: PackageSpec) -> ModuleResult<bool>;
 
@@ -59,16 +56,8 @@ pub(crate) trait PackageManager {
     fn uninstall_local(&self, ctx: &Context, name: &str) -> ModuleResult;
 }
 
-pub(crate) fn for_system(system: PackageSystem) -> &'static dyn PackageManager {
-    match system {
-        PackageSystem::Arch => &pacman::Pacman,
-        PackageSystem::Apt => &apt::Apt,
-        PackageSystem::Winget => &winget::Winget,
-    }
-}
-
 /// The names of `specs`, which must all come from `tool`.
-fn names(specs: &[PackageSpec], tool: inayos_utils::PackageTool) -> ModuleResult<Vec<&str>> {
+pub fn names(specs: &[PackageSpec], tool: inayos_utils::PackageTool) -> ModuleResult<Vec<&str>> {
     specs
         .iter()
         .map(|spec| {

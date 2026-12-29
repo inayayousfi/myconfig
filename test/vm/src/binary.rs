@@ -101,7 +101,7 @@ pub struct Binary {
 }
 
 /// Where the Windows guest keeps the Arch WSL installer, relative to the user's home folder.
-pub const ARCH_WSL_GUEST_PATH: &str = "inayos-arch-wsl";
+pub const ARCH_WSL_GUEST_PATH: &str = "inayos-wsl-setup";
 
 impl Binary {
     /// The command line that runs this installer with `arguments` in the guest's shell.
@@ -113,13 +113,11 @@ impl Binary {
                 // The Arch WSL module runs the hook, which runs the fresh Linux installer,
                 // instead of a release.
                 let hook = collect::arch_wsl_hook();
-                format!(
-                    "set \"INAYOS_ARCH_WSL_BINARY={hook}\" && \"%USERPROFILE%\\{path}\" {arguments}"
-                )
+                format!("set \"INAYOS_WSL_SETUP={hook}\" && \"%USERPROFILE%\\{path}\" {arguments}")
             }
             Launch::Wsl => {
                 // A copy inside the distribution runs whatever the mount options of C: are.
-                let copy = "/tmp/inayos-arch-wsl";
+                let copy = "/tmp/inayos-wsl-setup";
                 format!(
                     "wsl.exe --exec bash -c \"install -m 0755 /mnt/c/Users/{GUEST_USER}/{} {copy} && \
                      exec {copy} {arguments}\"",
@@ -130,81 +128,102 @@ impl Binary {
     }
 }
 
-/// The installers each guest runs. Linux guests keep the binary where `install.sh` puts it,
-/// and Windows keeps it where `install.ps1` puts it. A Windows guest also receives the Arch
-/// WSL installer. The arch-wsl module of the Windows installer installs with it, and the cycle
-/// runs it inside WSL to list and remove its modules.
+impl Recipe {
+    /// A program that a Linux guest keeps in `guest_path`.
+    const fn linux(name: &'static str, target: &'static str, guest_path: &'static str) -> Self {
+        Self {
+            package: name,
+            executable: name,
+            target,
+            guest_path,
+            launch: Launch::Linux,
+        }
+    }
+
+    /// A program of the Arch build guest, which keeps it in the home folder.
+    const fn arch(name: &'static str, target: &'static str) -> Self {
+        Self::linux(name, target, name)
+    }
+}
+
+/// The programs each guest gets, the one that installs modules first. Linux guests keep them
+/// where `install.sh` puts them, and Windows where `install.ps1` puts them. A Windows guest
+/// also receives the setup program of Arch WSL. The arch-wsl module of the Windows setup
+/// installs with it, and the cycle runs it inside WSL to list and remove its modules.
 fn recipes(os: Os) -> &'static [Recipe] {
     match os {
-        Os::Ubuntu => &[Recipe {
-            package: "inayos-ubuntu-devbox",
-            executable: "inayos-ubuntu-devbox",
-            target: MUSL_TARGET,
-            guest_path: ".local/bin/inayos",
-            launch: Launch::Linux,
-        }],
-        // The Arch guest builds the USB stick, which carries the installer, and the InayOS
-        // desktop installer, boot guard, news reader, battery notifier and
-        // Multi-Boot window that the inayos package holds. The two programs with a window
-        // need the system C library.
-        Os::Arch => &[
-            Recipe {
-                package: "inayos-installer",
-                executable: "inayos-installer",
-                target: GNU_TARGET,
-                guest_path: "inayos-installer",
-                launch: Launch::Linux,
-            },
-            Recipe {
-                package: "inayos-arch-desktop",
-                executable: "inayos-arch-desktop",
-                target: MUSL_TARGET,
-                guest_path: "inayos-arch-desktop",
-                launch: Launch::Linux,
-            },
-            Recipe {
-                package: "inayos-guard-app",
-                executable: "inayos-guard",
-                target: MUSL_TARGET,
-                guest_path: "inayos-guard",
-                launch: Launch::Linux,
-            },
-            Recipe {
-                package: "inayos-news-app",
-                executable: "inayos-news",
-                target: MUSL_TARGET,
-                guest_path: "inayos-news",
-                launch: Launch::Linux,
-            },
-            Recipe {
-                package: "inayos-battery-app",
-                executable: "inayos-battery",
-                target: MUSL_TARGET,
-                guest_path: "inayos-battery",
-                launch: Launch::Linux,
-            },
-            Recipe {
-                package: "inayos-multi-boot",
-                executable: "inayos-multi-boot",
-                target: GNU_TARGET,
-                guest_path: "inayos-multi-boot",
-                launch: Launch::Linux,
-            },
-        ],
+        Os::Ubuntu => {
+            const {
+                &[
+                    Recipe::linux(
+                        "inayos-ubuntu-setup",
+                        MUSL_TARGET,
+                        ".local/bin/inayos-ubuntu-setup",
+                    ),
+                    Recipe::linux(
+                        "inayos-ubuntu-update",
+                        MUSL_TARGET,
+                        ".local/bin/inayos-ubuntu-update",
+                    ),
+                    Recipe::linux(
+                        "inayos-before-claude",
+                        MUSL_TARGET,
+                        ".local/bin/inayos-before-claude",
+                    ),
+                ]
+            }
+        }
+        // The Arch guest builds the USB stick, which carries the installer, the rollback and
+        // the programs of the inayos package. The two programs with a window need the system
+        // C library.
+        Os::Arch => {
+            const {
+                &[
+                    Recipe::arch("inayos-installer-iso", GNU_TARGET),
+                    Recipe::arch("inayos-rollback", MUSL_TARGET),
+                    Recipe::arch("inayos-setup", MUSL_TARGET),
+                    Recipe::arch("inayos-update", MUSL_TARGET),
+                    Recipe::arch("inayos-news", MUSL_TARGET),
+                    Recipe::arch("inayos-recovery-key", MUSL_TARGET),
+                    Recipe::arch("inayos-before-update", MUSL_TARGET),
+                    Recipe::arch("inayos-before-firmware-update", MUSL_TARGET),
+                    Recipe::arch("inayos-before-claude", MUSL_TARGET),
+                    Recipe::arch("inayos-boot-guard", MUSL_TARGET),
+                    Recipe::arch("inayos-wait-for-screen", MUSL_TARGET),
+                    Recipe::arch("inayos-low-battery", MUSL_TARGET),
+                    Recipe::arch("inayos-multi-boot", GNU_TARGET),
+                ]
+            }
+        }
         Os::Windows => &[
             Recipe {
-                package: "inayos-windows",
-                executable: "inayos-windows",
+                package: "inayos-windows-setup",
+                executable: "inayos-windows-setup",
                 target: WINDOWS_TARGET,
-                guest_path: "AppData/Local/inayos/inayos.exe",
+                guest_path: "AppData/Local/inayos/inayos-windows-setup.exe",
                 launch: Launch::Windows,
             },
             Recipe {
-                package: "inayos-arch-wsl",
-                executable: "inayos-arch-wsl",
+                package: "inayos-wsl-setup",
+                executable: "inayos-wsl-setup",
                 target: MUSL_TARGET,
                 guest_path: ARCH_WSL_GUEST_PATH,
                 launch: Launch::Wsl,
+            },
+            // The setup starts it as administrator for the shared desktop.
+            Recipe {
+                package: "inayos-windows-shared-desktop",
+                executable: "inayos-windows-shared-desktop",
+                target: WINDOWS_TARGET,
+                guest_path: "AppData/Local/inayos/inayos-windows-shared-desktop.exe",
+                launch: Launch::Windows,
+            },
+            Recipe {
+                package: "inayos-windows-update",
+                executable: "inayos-windows-update",
+                target: WINDOWS_TARGET,
+                guest_path: "AppData/Local/inayos/inayos-windows-update.exe",
+                launch: Launch::Windows,
             },
         ],
     }

@@ -14,7 +14,7 @@ pub enum Stage {
     System,
     /// The user account and its sudo rules.
     User,
-    /// `inayos install` and `inayos verify` inside the new system.
+    /// `inayos-setup install` and `inayos-setup verify` inside the new system.
     Configuration,
     /// The recovery key and the TPM unlock of the encrypted volumes, which replace the
     /// install's temporary key.

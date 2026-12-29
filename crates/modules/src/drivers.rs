@@ -11,13 +11,12 @@
 //! It reads the kernel log from the journal of the current boot, or from `dmesg` when the
 //! journal has none of it, as inside the installer's `arch-chroot`, where the kernel is the
 //! USB stick's.
+use inayos_system::signed_kernel::{NVIDIA_DRIVER, REPOSITORY_NAME};
 use xshell::cmd;
 
 use crate::{
     Context, Footprint, Kernel, Module, ModuleResult, Need, ServiceScope, Setting,
-    context::named_spec,
-    kernel::{NVIDIA_DRIVER, REPOSITORY_NAME, is_signed},
-    package_manager::read_repository,
+    context::named_spec, kernel::is_signed, package_manager::read_repository,
     support::read_system_file,
 };
 
@@ -415,7 +414,7 @@ impl Module for Drivers {
         }
         if !absent.is_empty() {
             return Err(format!(
-                "this machine needs {}, which {} not installed; run `inayos drivers install`",
+                "this machine needs {}, which {} not installed; run `inayos-setup install drivers`",
                 absent.join(", "),
                 if absent.len() == 1 { "is" } else { "are" }
             )

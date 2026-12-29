@@ -31,7 +31,7 @@ const FULL_NAME: &str = "Tester";
 const CONFIRMATION: &str = "erase";
 /// Where the live system keeps the installer, and the command that the Sway session of the
 /// stick runs on the installer workspace, as `test/usb/profile` sets it.
-const LIVE_INSTALLER: &str = "/usr/local/bin/inayos-installer";
+const LIVE_INSTALLER: &str = "/usr/local/bin/inayos-installer-iso";
 const SWAY_START: &str = "workspace 1:Installer; exec /usr/local/bin/inayos-start-installer";
 /// The ext4 label of the home partition that the wipe-disk layout creates.
 const HOME_LABEL: &str = "inayos-home";

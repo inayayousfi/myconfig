@@ -1,12 +1,12 @@
 # Rollback
 
-This document describes the rollback from the USB stick's repair workspace: the `rollback` subcommand of `inayos-installer`, with its command line in `apps/installer/src/rollback.rs` and its logic in `crates/install-core/src/rollback.rs`.
+This document describes the rollback from the USB stick's repair workspace: the program `inayos-rollback`, with its command line in `apps/rollback` and its logic in `crates/install-core/src/rollback.rs`.
 
 The rollback puts an installed InayOS system back to one of the snapper snapshots that the `snapshots` module takes around each pacman transaction, kernel included. The home partition and the subvolumes that snapshots leave out, `@var_cache`, `@var_log` and `@var_lib_docker`, stay as they are.
 
 ## Command line
 
-`sudo inayos-installer rollback [--disk DEVICE] [--snapshot N] [--recovery-key-file FILE] [--yes] [--log FILE]` runs as root on the live system. The repair terminal's help text names it.
+`sudo inayos-rollback [--disk DEVICE] [--snapshot N] [--recovery-key-file FILE] [--yes] [--log FILE]` runs as root on the live system. The repair terminal's help text names it.
 
 - `--disk` names the disk of the system. Without it, the command takes the only disk that holds one, and refuses when several do.
 - `--snapshot` is the number of the snapshot to go back to. Without it, the command lists the snapshots, oldest first, with their number, type, date in UTC and description, and asks for a number.
@@ -42,7 +42,7 @@ The rollback then runs these steps:
 3. The new `@`'s `/etc/fstab` loses its `subvolid=` options. genfstab writes both `subvolid=` and `subvol=`, and the new `@` has a new subvolume id, while `subvol=/@` still names it.
 4. The new `@` is mounted at `/run/inayos-rollback/root`, with the snapshots and the EFI partition inside it.
 5. On an encrypted system, the current unified kernel image is copied to `/efi/EFI/inayos/normal.efi.before-rollback`. `arch-chroot` runs `mkinitcpio -P` in the new `@`, which builds the image from the snapshot's kernel. When the current system had sbctl's keys, `arch-chroot` then runs `sbctl sign-all`.
-6. `arch-chroot` runs `inayos-guard check-update` in the new `@`, which puts the snapshot's kernel on the EFI partition and writes the entry that starts it, with new tries. The copied image is then deleted.
+6. `arch-chroot` runs `inayos-boot-guard check-update` in the new `@`, which puts the snapshot's kernel on the EFI partition and writes the entry that starts it, with new tries. The copied image is then deleted.
 
 The system from before stays on the disk as `@rollback-<time>`. Deleting it is left to the user.
 
@@ -55,6 +55,6 @@ Each failure says what it left on the disk:
 - A hibernated system, a TPM that refuses, a missing snapshot, a `@rollback-<time>` that already exists, and every failure before the rename leave the disk unchanged.
 - A snapshot that would not start the machine leaves the disk unchanged, and the error says why.
 - When the snapshot, the fstab, the boot image or the entry fails, or when the boot guard finds that the snapshot cannot start, the rollback puts the copied image back, deletes the new `@` and renames `@rollback-<time>` back to `@`, so the system is as before.
-- When the entry of the old system cannot be written again after such an undo, the error says to run `inayos-guard check-update` in a chroot of it.
+- When the entry of the old system cannot be written again after such an undo, the error says to run `inayos-boot-guard check-update` in a chroot of it.
 - When that undo fails too, the error names `@rollback-<time>`, which must be renamed back to `@` before the system starts.
 - When `sbctl sign-all` fails, the new `@` and its boot image stay in place, unsigned. The error says to run `sbctl sign-all` in a chroot of it, because Secure Boot refuses the image until then. The image from before stays as `normal.efi.before-rollback`.

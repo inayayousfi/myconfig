@@ -1,15 +1,13 @@
 //! The shared agent instructions, skills, Claude settings and MCP servers.
-mod copied;
 mod stowed;
 
-pub use copied::AgentConfigCopied;
 pub use stowed::AgentConfigStowed;
 #[cfg(all(test, unix))]
 pub(crate) use stowed::{configure_antigravity, configure_fx_playwright, link_agent_config};
 
 use std::path::Path;
 
-use embedded_dotfiles::AI;
+use embedded_dotfiles::AGENT_CONFIG_ASSETS;
 
 use crate::{Context, ModuleResult, Setting};
 
@@ -29,15 +27,54 @@ fn shared_mcp_servers(home: &Path) -> ModuleResult<McpServers> {
     }
     let home = home.to_str().ok_or("the home folder is not UTF-8")?;
     let mut servers: McpServers =
-        serde_json::from_slice(AI._config.claude_config_helper.mcp_servers_json.content)?;
+        serde_json::from_slice(AGENT_CONFIG_ASSETS.mcp_servers_json.content)?;
     servers.values_mut().for_each(|server| fill(server, home));
     Ok(servers)
 }
 
-/// Records the MCP servers before the helper changes them, so `remove` puts them back.
-fn record_mcp_servers(ctx: &Context) -> ModuleResult {
-    for (name, _) in shared_mcp_servers(ctx.home)? {
-        ctx.record_setting(Setting::ClaudeMcpServer { name })?;
+/// Whether Claude's `stored` server already has every field of `wanted`. Claude adds fields of
+/// its own.
+fn holds(stored: &str, wanted: &serde_json::Value) -> ModuleResult<bool> {
+    let stored: serde_json::Value = serde_json::from_str(stored)?;
+    Ok(wanted.as_object().is_some_and(|fields| {
+        fields
+            .iter()
+            .all(|(key, value)| stored.get(key) == Some(value))
+    }))
+}
+
+/// Whether the program `command`, a name or a path, is on the machine.
+fn installed(ctx: &Context, command: &str) -> bool {
+    let path = Path::new(command);
+    if path.is_absolute() {
+        return path.is_file() || path.with_extension("exe").is_file();
+    }
+    ctx.find_program(command).is_ok()
+}
+
+/// Gives Claude the shared MCP servers whose program is installed.
+pub fn apply_mcp_servers(ctx: &Context) -> ModuleResult {
+    if ctx.find_program("claude").is_err() {
+        ctx.note("Claude Code is not installed, so it did not get the shared MCP servers");
+        return Ok(());
+    }
+    for (name, server) in shared_mcp_servers(ctx.home)? {
+        if let Some(command) = server.get("command").and_then(serde_json::Value::as_str)
+            && !installed(ctx, command)
+        {
+            ctx.note(&format!(
+                "Skipped the MCP server {name}: {command} was not found"
+            ));
+            continue;
+        }
+        let setting = Setting::ClaudeMcpServer { name };
+        if let Some(stored) = setting.read(ctx)?
+            && holds(&stored, &server)?
+        {
+            continue;
+        }
+        ctx.record_setting(setting.clone())?;
+        setting.write(ctx, &server.to_string())?;
     }
     Ok(())
 }

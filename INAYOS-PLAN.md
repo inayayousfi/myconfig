@@ -11,7 +11,7 @@ This file is the plan for turning this repository into InayOS: an Arch Linux dis
 
 ## Name
 
-InayOS names the whole project: the repository, the command (`inayos`), the crates, and every profile, the Windows, Arch WSL and Ubuntu Devbox ones included.
+InayOS names the whole project: the repository, the pacman package (`inayos`), the prefix of every program, the crates, and every profile, the Windows, Arch WSL and Ubuntu Devbox ones included.
 
 `/etc/os-release` keeps `ID=arch`, so tools that check for Arch keep working. `NAME`, `PRETTY_NAME` and `VARIANT` say InayOS.
 
@@ -105,7 +105,7 @@ The default layout on a whole disk:
 
 ## Boot guard
 
-The guard is a small binary, separate from `inayos`, shipped in the same package. A kernel update must never depend on the large program working. It has no interface, no network access and few dependencies.
+The guard is a few small binaries, separate from `inayos-setup`, shipped in the same package. A kernel update must never depend on the large program working. They have no interface, no network access and few dependencies.
 
 - **At each kernel or boot update**, from a pacman hook:
   1. snapper takes a snapshot before the transaction;
@@ -144,7 +144,7 @@ Arch already ships the timer that refreshes its keyring.
 
 - InayOS ships from its own pacman repository, hosted on GitHub Releases and signed with an InayOS key, so `pacman -Syu` updates InayOS with the rest of the system.
 - Packages:
-  - `inayos`: the main binary, the guard, and their pacman hooks.
+  - `inayos`: every program of an InayOS desktop, and the pacman hook of the guard.
   - `inayos-keyring`: installs the repository's public key.
 - The private signing key lives in a GitHub Actions secret for release signing, with a copy in the user's 1Password vault. The key is generated, stored with the 1Password command-line tool (`op`) and set with `gh secret set`, without passing through an agent's conversation.
 - The Windows, Arch WSL and Ubuntu Devbox profiles keep their current `install.sh` and `install.ps1` downloads.
@@ -182,7 +182,7 @@ Arch already ships the timer that refreshes its keyring.
   1. Partition and format.
   2. `pacstrap`.
   3. Create the user.
-  4. Run `inayos install` as that user inside the new system, in installer mode: `arch-chroot -S -u <user> /mnt env SYSTEMD_OFFLINE=1 inayos install ...`.
+  4. Run `inayos-setup install` as that user inside the new system, in installer mode: `arch-chroot -S -u <user> /mnt env SYSTEMD_OFFLINE=1 inayos-setup install ...`.
   5. Set up the parts of the boot chain that no module owns: Secure Boot keys, encryption enrollment and the guard. The boot-loader module installs systemd-boot onto the EFI partition during step 4, and in installer mode it fails when the EFI partition is missing.
   6. Run the guard's checks.
   7. Reboot.
@@ -202,7 +202,7 @@ CachyOS's installer (Calamares, configuration in the CachyOS `calamares-config` 
 - `enable_service` enables without starting.
 - Starting, stopping, restarting, reloading the user manager, "is it active" and `active_group` report a deferred result. `service_state` reports a service as not active.
 - Modules stop calling runtime `systemctl` commands directly and go through `Context`. A repository test forbids raw runtime `systemctl` calls in modules.
-- `verify` checks that services are enabled, not running. `inayos verify --installer-mode` runs it inside the new system before its first boot.
+- `verify` checks that services are enabled, not running. `inayos-setup verify --installer-mode` runs it inside the new system before its first boot.
 - In installer mode the user name and home come from the passwd entry of the running user, not from the environment, which `arch-chroot -u` clears.
 - `ctx.confirm` answers come from the installer's answers file.
 - Commands that exit 0 without doing their work need explicit handling, because the exit status hides the failure:
@@ -240,7 +240,7 @@ The panel layout ships as the default layout of an InayOS look-and-feel package:
 1. **Rename to InayOS first**, before new work, so all new code uses the new names. Names that already exist on installed machines migrate:
    - the state record moves from `~/.local/state/myconfig/state.json` (and `%LOCALAPPDATA%\myconfig`), with a `format` increase and a migration;
    - the layout script recognizes the old `myconfig*` panel markers, so existing docks keep their pins;
-   - files installed under the old names (units such as `myconfig-kanata.service`, the `myconfig-*` scripts, `/etc/libinput/plugins/90-myconfig-*.lua`, APT sources, Windows Startup shortcuts, the rEFInd block) stay in place next to the new ones after an install. Left alone, they double the pointer speed (both libinput plugins multiply by 4), break `apt-get update` on the Ubuntu Devbox (two sources with different `Signed-By`), and run Kanata, Handy, the tray icons and AutoHotkey twice. Install never undoes an earlier install, so a state migration (format 3) puts every pending record that names an old file into a `myconfig-leftovers` group. One `inayos remove myconfig-leftovers`, run before the first install of the renamed version, undoes only those records, the old stow links included;
+   - files installed under the old names (units such as `myconfig-kanata.service`, the `myconfig-*` scripts, `/etc/libinput/plugins/90-myconfig-*.lua`, APT sources, Windows Startup shortcuts, the rEFInd block) stay in place next to the new ones after an install. Left alone, they double the pointer speed (both libinput plugins multiply by 4), break `apt-get update` on the Ubuntu Devbox (two sources with different `Signed-By`), and run Kanata, Handy, the tray icons and AutoHotkey twice. Install never undoes an earlier install, so a state migration (format 3) puts every pending record that names an old file into a `myconfig-leftovers` group. One `inayos-setup remove myconfig-leftovers`, run before the first install of the renamed version, undoes only those records, the old stow links included;
    - the release file names change to `inayos-*`. The latest release only has `myconfig-*` files, so the merge into `main` and a new release happen together;
    - the `install.sh` and `install.ps1` download addresses and the GitHub repository name change last. GitHub redirects the old repository address to the new one, not the reverse.
 2. **New apps:**

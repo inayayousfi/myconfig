@@ -6,7 +6,7 @@ The module sets up Secure Boot with the machine's own keys, through `sbctl`: it 
 
 With the signed kernel, CachyOS has signed the kernel and systemd-boot, and the module signs neither. It enrolls CachyOS's certificate beside the machine's keys, because the firmware refuses that kernel without it.
 
-Enrolling writes into the firmware and cannot be undone. On a running system the module asks before it. In installer mode the module creates the keys and signs, and the InayOS installer enrolls once `inayos install` has passed, as `docs/installer.md` describes. A failed install therefore leaves the firmware in Setup Mode, and the unsigned installer stick still starts.
+Enrolling writes into the firmware and cannot be undone. On a running system the module asks before it. In installer mode the module creates the keys and signs, and the InayOS installer enrolls once `inayos-setup install` has passed, as `docs/installer.md` describes. A failed install therefore leaves the firmware in Setup Mode, and the unsigned installer stick still starts.
 
 ## Install
 
@@ -22,7 +22,7 @@ It then installs `sbctl` and reads `sbctl status --json`:
    - the unified kernel image `EFI/inayos/normal.efi`, which an encrypted system starts, in place;
    - every kernel `/boot/vmlinuz-*` except the signed one, in place.
 5. It runs `sbctl verify --json` on those files and fails when one is not signed with the machine's key.
-6. On a running system that answered yes, it runs `sbctl enroll-keys --microsoft`, with `--firmware-builtin` when the firmware has a built-in signature database (`dbDefault`). This step comes last: from the next boot on, the firmware starts only signed files. systemd-boot starts copies of the kernels, so on a system without encryption the module first runs `inayos-guard check-update`, which copies the signed kernel, and checks the signature of the copy. The kernel of an older snapshot stays unsigned, so the previous system starts again only once a snapshot holds a signed kernel. On an encrypted system, which has `/etc/crypttab.initramfs`, it first runs `inayos-guard prepare-firmware-update`, because new keys change the Secure Boot state that the TPM checks before it opens the disk. It fails before enrolling when the guard program is missing.
+6. On a running system that answered yes, it runs `sbctl enroll-keys --microsoft`, with `--firmware-builtin` when the firmware has a built-in signature database (`dbDefault`). This step comes last: from the next boot on, the firmware starts only signed files. systemd-boot starts copies of the kernels, so on a system without encryption the module first runs `inayos-boot-guard check-update`, which copies the signed kernel, and checks the signature of the copy. The kernel of an older snapshot stays unsigned, so the previous system starts again only once a snapshot holds a signed kernel. On an encrypted system, which has `/etc/crypttab.initramfs`, it first runs `inayos-before-firmware-update`, because new keys change the Secure Boot state that the TPM checks before it opens the disk. It fails before enrolling when the guard program is missing.
 
 When sbctl already has keys and the firmware is out of Setup Mode, the module takes the keys as enrolled and only signs. When the signed kernel's certificate is missing from the firmware then, a running system asks, and adds the certificate to the keys that are there.
 

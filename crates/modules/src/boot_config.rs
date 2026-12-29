@@ -35,21 +35,6 @@ pub(crate) fn images_without(ctx: &Context, program: &str) -> ModuleResult<Vec<S
     Ok(missing)
 }
 
-/// Where the InayOS installer mounts the EFI system partition.
-const ESP: &str = "/efi";
-
-/// The mount point of the EFI system partition, or `None` when it is not mounted there.
-pub(crate) fn esp(ctx: &Context) -> ModuleResult<Option<&'static Path>> {
-    let (mounted, filesystem) = ctx.read_unchecked(cmd!(
-        ctx.shell,
-        "findmnt --noheadings --output FSTYPE --mountpoint {ESP}"
-    ))?;
-    // The partition can be mounted twice at the same place inside `arch-chroot`, so findmnt
-    // can list one line per mount.
-    let fat = filesystem.lines().any(|line| line.trim() == "vfat");
-    Ok((mounted && fat).then_some(Path::new(ESP)))
-}
-
 /// The kernel options that mount the root filesystem of `entry`, the root line of
 /// `/etc/fstab` as `findmnt --raw --output SOURCE,FSTYPE,OPTIONS` prints it.
 fn root_options(entry: &str) -> ModuleResult<String> {

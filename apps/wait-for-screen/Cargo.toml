@@ -1,0 +1,8 @@
+[package]
+name = "inayos-wait-for-screen"
+version.workspace = true
+edition = "2024"
+
+[dependencies]
+clap = { version = "4.6.7", features = ["derive"] }
+inayos-guard = { path = "../../crates/guard" }

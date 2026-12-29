@@ -1,16 +1,32 @@
 # Rust module design
 
-This document describes the structure of `crates/modules`, `crates/interface`, and the four apps in `apps/`.
+This document describes how the InayOS programs are cut into crates, and the structure of the modules that the setup programs install.
 
 Every module implements one shared `Module` trait, and there are no per-module traits. A module is one struct, used on every platform where it belongs. A difference between platforms or profiles is a field on that struct, set in the profile list, so reading a profile shows every difference. No module tests the platform or the profile at run time.
 
+## Programs
+
+Each program does one job, and its name says in which situation it runs. Arch is the default platform and is not named. A program that exists only for another platform names it, as `inayos-windows-setup` does. An option adjusts the job of its program. An option that would change the job is another program.
+
+`apps/<name>` holds the program `inayos-<name>`. It reads the arguments and calls the library that does the job. It also passes the platform to that library, so a program carries only the code of its own platform.
+
 ## Crates
 
-- `crates/modules` contains the `Module` trait, `Context`, the recorded state, the runner, and every module. It does not depend on Clap or Ratatui.
+- `crates/system` runs commands, asks questions and holds the run mode. Every crate below builds on it.
 
-- `crates/interface` contains the command line (Clap) and the interactive screen (Ratatui). It depends on `crates/modules`.
+- `crates/modules` contains the `Module` trait, `Context`, the recorded state, the runner, the `Platform` trait, and the modules of Linux. It does not depend on Clap or Ratatui.
 
-- `apps/<platform>` contains only the profile list, its platform check, and one call to `inayos_interface::main`.
+- `crates/windows-modules` contains the Windows modules, the Windows settings and the Windows `Platform`. Only `apps/windows-setup` depends on it.
+
+- `crates/interface` contains the command line (Clap) and the interactive screen (Ratatui) of the setup programs. It depends on `crates/modules`.
+
+- `crates/update` contains what the update programs do. It does not depend on `crates/modules`, nor `crates/modules` on it.
+
+- `crates/shared-desktop` moves the items of the shared Windows desktop, for `crates/windows-modules` and `apps/windows-update`.
+
+- `crates/guard` contains the boot guard, `crates/news` the reading of the Arch news, and `crates/install-core` the installation from the USB stick and the rollback.
+
+The setup programs, `apps/setup`, `apps/wsl-setup`, `apps/ubuntu-setup` and `apps/windows-setup`, contain only the profile list, the platform check, and one call to `inayos_interface::main`.
 
 ## The `Module` trait
 
@@ -38,16 +54,6 @@ pub trait Module {
     /// Steps that recorded changes cannot express, such as letting a package manager
     /// take out what it installed. The runner then undoes the recorded changes.
     fn remove(&self, ctx: &Context) -> ModuleResult;
-
-    /// How to update what the module installs outside the system's package manager, for
-    /// what is on the machine now. Empty by default.
-    fn updates(&self, ctx: &Context) -> ModuleResult<Vec<Update>>;
-}
-
-/// One update whose failure stops no other.
-pub struct Update {
-    pub name: &'static str,
-    pub run: fn(&Context) -> ModuleResult,
 }
 
 pub struct Footprint {
@@ -165,7 +171,7 @@ A run has one of two modes, which the interface sets with `Context::with_run_mod
 
 - **Live** is the default. Changes take effect on the running system: services start, and the running desktop reloads its settings.
 
-- **Installer** runs inside a never-booted system, as the new user, through `arch-chroot -S -u <user> /mnt env SYSTEMD_OFFLINE=1 inayos install --installer-mode`. That system has no service manager, login manager or session bus of its own, and the system around the chroot is the installer's. Installer mode therefore only installs packages, writes files and enables services, and the installed system starts everything when it boots. The installer verifies in the same mode with `inayos verify --installer-mode`.
+- **Installer** runs inside a never-booted system, as the new user, through `arch-chroot -S -u <user> /mnt`, as `inayos-setup install --installer-mode` with `SYSTEMD_OFFLINE=1`. That system has no service manager, login manager or session bus of its own, and the system around the chroot is the installer's. Installer mode therefore only installs packages, writes files and enables services, and the installed system starts everything when it boots. The installer verifies in the same mode with `inayos-setup verify --installer-mode`.
 
 In installer mode:
 
@@ -291,15 +297,15 @@ When a concept has a single implementation, it is one file:
 ```
 crates/modules/src/zsh.rs
 crates/modules/src/kanata.rs
-crates/modules/src/powershell_profile.rs
+crates/modules/src/battery.rs
 ```
 
-When a concept works differently on different systems, it becomes a folder. The shared options go in `mod.rs`, and each implementation goes in its own file, named after its mechanism rather than its platform:
+When a concept works differently on different systems, it becomes a folder. The shared options go in `mod.rs`, and each implementation goes in its own file, named after its mechanism rather than its platform. An implementation that only Windows uses goes to `crates/windows-modules`, under the same rules. For example:
 
 ```
-crates/modules/src/agent_config/mod.rs      pub use of both implementations
-crates/modules/src/agent_config/stowed.rs   pub struct AgentConfigStowed { ydotool: bool };  impl Module
-crates/modules/src/agent_config/copied.rs   pub struct AgentConfigCopied;  impl Module
+crates/modules/src/package_manager/mod.rs      the shared operations
+crates/modules/src/package_manager/pacman.rs   pacman and paru
+crates/modules/src/package_manager/apt.rs      APT
 ```
 
 Each implementation's `install` is one straight procedure with no branch on the platform.
@@ -328,13 +334,11 @@ On Windows, each Winget package group is its own module, so you choose groups on
 
 The runner is shared code in `crates/modules`. It is the only code that loops over modules. The command line and the screen both call it.
 
-- `install(ctx, profile, modules)` runs `install` and then `verify` on each module, in profile order. A module that fails does not stop the run. A module whose need failed or was skipped is skipped. A module whose `install` returns the `Unanswered` error is skipped too, with the question in the report. A hard need that the run leaves out must pass its `verify`, or the module is skipped too. A soft need that the run leaves out is fine. Installing a module leaves the versions of the other packages alone: only `inayos update` updates the system. The exception is an Arch system that never read its package lists, which is updated before the first module. When that preparation fails, every module whose `changes_packages` is true is skipped, because installing packages after a failed `pacman -Syu` would leave a partly upgraded system. `changes_packages` is true when the footprint lists packages, and a module that installs a package missing from the catalog overrides it. At the end, `install` reports the failed modules and the skipped modules apart, and the screen marks each skipped module `skipped`. When nothing failed and every skip comes from an unanswered question, the command line exits with code 3, as `remove` does.
+- `install(ctx, profile, modules)` runs `install` and then `verify` on each module, in profile order. A module that fails does not stop the run. A module whose need failed or was skipped is skipped. A module whose `install` returns the `Unanswered` error is skipped too, with the question in the report. A hard need that the run leaves out must pass its `verify`, or the module is skipped too. A soft need that the run leaves out is fine. Installing a module leaves the versions of the other packages alone: only `inayos-update` updates the system. The exception is an Arch system that never read its package lists, which is updated before the first module. When that preparation fails, every module whose `changes_packages` is true is skipped, because installing packages after a failed `pacman -Syu` would leave a partly upgraded system. `changes_packages` is true when the footprint lists packages, and a module that installs a package missing from the catalog overrides it. At the end, `install` reports the failed modules and the skipped modules apart, and the screen marks each skipped module `skipped`. When nothing failed and every skip comes from an unanswered question, the command line exits with code 3, as `remove` does.
 
 - A module whose `verify` passes because its install was declined is reported as declined, and the screen marks it `declined`.
 
 - `verify(ctx, modules)` runs only `verify` on each module.
-
-- `update(ctx, modules, system)` updates the system's packages when `system` is true, then runs the `updates` of each module. A failed update does not stop the others, and `update` returns every failure. It works on a machine whose programs InayOS did not install, and the desktop app also accepts it on systems built on Arch, where every other command is refused. On Windows, `update` starts itself again as administrator in one window, so Windows asks once for all the updates. An update records nothing, so the run opens no recorded state, and recording a change in it fails.
 
 - `remove(ctx, profile, modules, force)` removes the given modules, as described below.
 
@@ -342,7 +346,7 @@ The runner is shared code in `crates/modules`. It is the only code that loops ov
 
 ## Command line
 
-Clap parses the arguments. Every app has the same commands:
+Clap parses the arguments. Every setup program has the same commands:
 
 ```
 <app>                      opens the screen
@@ -353,24 +357,20 @@ Clap parses the arguments. Every app has the same commands:
                            undoes what myconfig installed under its own names
 <app> remove --force <module...>
                            also removes packages and settings that are still needed elsewhere
-<app> update [module...]   updates the system's packages and what the modules installed
-                           outside them, or only the programs of the named modules
 <app> list                 prints the module names in profile order
 ```
 
 `<app> install --installer-mode [--answers <file>]` runs the install in installer mode, and `<app> verify --installer-mode` verifies in that mode. These options are hidden from `--help`, because only the InayOS installer passes them. The answers file is a JSON object that maps each question's exact text to `true` or `false`.
 
-Steps that the installer starts by itself are hidden from `--help` under `<app> internal`:
+An elevated step that a setup program starts by itself is a program of its own, installed beside it: `inayos-windows-shared-desktop` moves the shared desktop items as administrator.
 
-```
-<app> internal shared-desktop move <record> <desktop> <replace>
-<app> internal shared-desktop move-back <change>
-                           the elevated child that moves shared desktop items
-```
+## Updates
+
+An update program lists its updates in the order they run, from `crates/update`. Each `Update` updates the system's packages, or one tool that those packages leave out, and says whether this machine has it, whoever installed it. A failed update does not stop the others, and the program reports every failure. An update records nothing, so removing a module still undoes its install. With `--choose`, the program shows the list first, to tick the updates to run.
 
 ## The screen
 
-Ratatui draws one screen. All four apps use it, and running an app with no arguments opens it.
+Ratatui draws one screen. All four setup programs use it, and running one with no arguments opens it.
 
 ```
 ┌ InayOS: InayOS desktop ──────────┐

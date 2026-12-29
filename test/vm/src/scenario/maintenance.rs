@@ -25,12 +25,12 @@ const INCLUDE_LINE: &str = "Include = /etc/pacman.d/inayos.conf";
 /// The maintenance module's configuration of inayos-news, whose `url` names the feed.
 const NEWS_CONF: &str = "/etc/inayos-news.conf";
 const NEWS_FILE: &str = "news.xml";
-const GUARD_STATUS: &str = "/var/lib/inayos-guard/status.json";
+const GUARD_STATUS: &str = "/var/lib/inayos-boot-guard/status.json";
 /// The guard's pacman hook, which the `inayos` package installs.
-const GUARD_HOOK: &str = "/usr/share/libalpm/hooks/zzz-inayos-guard.hook";
+const GUARD_HOOK: &str = "/usr/share/libalpm/hooks/zzz-inayos-boot-guard.hook";
 /// The packaged guard, a path that the guard's hook must watch so that an update of InayOS
 /// checks the boot files with the new guard.
-const GUARD_TARGET: &str = "usr/bin/inayos-guard";
+const GUARD_TARGET: &str = "usr/bin/inayos-boot-guard";
 const SNAPPER_CONFIG: &str = "/etc/snapper/configs/root";
 /// snapper's number cleanup leaves snapshots younger than `NUMBER_MIN_AGE`, an hour in the
 /// snapshots module's configuration. The guest's clock moves past it before the cleanup.

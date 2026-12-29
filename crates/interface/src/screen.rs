@@ -24,7 +24,9 @@ use ratatui::{
     widgets::{Block, Clear, List, ListItem, ListState, Paragraph, Wrap},
 };
 
-use crate::{Profile, sudo::Session, with_context};
+use inayos_system::Session;
+
+use crate::{Profile, with_context};
 
 const LOG_LIMIT: usize = 5000;
 const PINK: Color = Color::Rgb(255, 78, 173);
@@ -330,7 +332,7 @@ fn handle_key(app: &mut App<'_>, key: KeyEvent) -> Option<Action> {
                 }
                 KeyCode::Enter => {
                     let action = *action;
-                    match Session::start_with_password(app.profile.package_system, input) {
+                    match Session::start_with_password(input) {
                         Ok(session) => {
                             app.session = Some(session);
                             app.popup = Popup::None;
@@ -383,7 +385,7 @@ fn permission(app: &mut App<'_>, action: Action) -> Option<Action> {
         return None;
     }
     if app.session.is_none() {
-        if !Session::cached(app.profile.package_system) {
+        if !Session::cached() {
             app.popup = Popup::Password {
                 input: String::new(),
                 error: None,
@@ -391,7 +393,7 @@ fn permission(app: &mut App<'_>, action: Action) -> Option<Action> {
             };
             return None;
         }
-        app.session = Some(Session::start_cached(app.profile.package_system));
+        app.session = Some(Session::start_cached());
     }
     Some(action)
 }
@@ -411,7 +413,7 @@ fn start<'scope>(
             messages: messages.clone(),
         };
         let result = with_context(
-            profile.package_system,
+            profile.platform,
             &remote,
             RunMode::Live,
             |ctx| match action {

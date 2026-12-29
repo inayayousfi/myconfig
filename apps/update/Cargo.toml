@@ -1,0 +1,7 @@
+[package]
+name = "inayos-update"
+version.workspace = true
+edition = "2024"
+
+[dependencies]
+inayos-update-core = { path = "../../crates/update" }

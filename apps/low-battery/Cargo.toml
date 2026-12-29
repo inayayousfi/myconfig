@@ -1,0 +1,4 @@
+[package]
+name = "inayos-low-battery"
+version.workspace = true
+edition = "2024"

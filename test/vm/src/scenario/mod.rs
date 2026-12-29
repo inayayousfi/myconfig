@@ -1,7 +1,7 @@
 //! The scenarios of the InayOS installer. Most boot the USB stick image with a new blank
 //! target disk and a seed disc, drives the live system over SSH as root, installs, powers off,
 //! boots the installed disk without the stick, and checks the result over SSH as the new user
-//! and through QMP screenshots. The Basics scenarios run `inayos-installer install` with an
+//! and through QMP screenshots. The Basics scenarios run `inayos-installer-iso --answers` with an
 //! answers file; `gui-install` goes through the installer's screens with QMP key presses.
 //! The boot chain scenarios check Secure Boot and the boot guard: `secure-boot` installs with
 //! Secure Boot on, and `broken-kernel` and `broken-start` start from the installed disk that
@@ -981,7 +981,7 @@ impl Scenario {
     }
 
     /// Checks that the install kept no firmware package that this machine does not load, and
-    /// that `inayos drivers check` finds everything the hardware needs. The virtual hardware
+    /// that `inayos-setup verify drivers` finds everything the hardware needs. The virtual hardware
     /// loads no firmware. `script` gives sudo the terminal it asks the password on. The
     /// password comes a few seconds later, because sudo discards what the terminal holds
     /// when it turns echo off.
@@ -996,11 +996,11 @@ impl Scenario {
         }
         user.run_logged(
             &format!(
-                "(sleep 5; printf '%s\n' '{GUEST_PASSWORD}') | script --quiet --return --command 'inayos drivers check' /dev/null"
+                "(sleep 5; printf '%s\n' '{GUEST_PASSWORD}') | script --quiet --return --command 'inayos-setup verify drivers' /dev/null"
             ),
             &self.log("drivers-check"),
         )
-        .map_err(|error| StepError::Check(format!("inayos drivers check failed: {error}")))?;
+        .map_err(|error| StepError::Check(format!("inayos-setup verify drivers failed: {error}")))?;
         Ok(())
     }
 
@@ -1653,8 +1653,9 @@ fn run_succeeds(guest: &Guest, remote: &str) -> Result<Result<(), String>, StepE
 /// it, or `None` for a program that only the stick's InayOS repository holds.
 fn live_place(executable: &str) -> Option<&'static str> {
     match executable {
-        "inayos-installer" => Some("/usr/local/bin/inayos-installer"),
-        "inayos-arch-desktop" => Some("/usr/local/lib/inayos/inayos"),
+        "inayos-installer-iso" => Some("/usr/local/bin/inayos-installer-iso"),
+        "inayos-rollback" => Some("/usr/local/bin/inayos-rollback"),
+        "inayos-setup" => Some("/usr/local/lib/inayos/inayos-setup"),
         _ => None,
     }
 }
@@ -1665,7 +1666,7 @@ const LIVE_REPOSITORY: &str = "/usr/local/lib/inayos/repo";
 /// The installer command on the live system, which places the InayOS desktop installer of
 /// the stick in the new system.
 fn installer_command() -> String {
-    format!("inayos-installer install --answers {LIVE_ANSWERS}")
+    format!("inayos-installer-iso --answers {LIVE_ANSWERS}")
 }
 
 /// Powers the installed system off as the new user, who needs the password for sudo.

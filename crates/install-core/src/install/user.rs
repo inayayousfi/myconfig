@@ -6,7 +6,7 @@ use crate::{Answers, Error, host::Command, parse};
 
 /// The rule that lets the wheel group use sudo with its password.
 pub(crate) const WHEEL_RULE: &str = "etc/sudoers.d/10-inayos-wheel";
-/// The rule that lets the user run sudo without a password while `inayos install` runs.
+/// The rule that lets the user run sudo without a password while `inayos-setup install` runs.
 /// The finish stage deletes it, also after a failure.
 pub(crate) const INSTALLER_RULE: &str = "etc/sudoers.d/99-inayos-installer";
 

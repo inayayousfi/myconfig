@@ -24,6 +24,7 @@ files /etc/subgid-
 # Caches and histories of the user.
 files /home/tester/.cache
 files /home/tester/.cache/*
+files /home/tester/.bun/install/cache/*.npm
 files /home/tester/.bash_history
 files /home/tester/.lesshst
 files /home/tester/.sudo_as_admin_successful

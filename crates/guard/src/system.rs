@@ -155,7 +155,7 @@ impl System for RealSystem {
 
 /// Where the guard's commands take turns: each command that changes the TPM slots, the
 /// status record or the boot entries holds an exclusive lock on this file while it runs.
-pub const LOCK_FILE: &str = "/run/inayos-guard.lock";
+pub const LOCK_FILE: &str = "/run/inayos-boot-guard.lock";
 
 /// Waits until no other guard command holds the lock, then takes it. The lock lasts as
 /// long as the returned file stays open.

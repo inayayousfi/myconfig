@@ -1529,24 +1529,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 
 [[package]]
-name = "inayos-arch-desktop"
+name = "inayos-before-claude"
 version = "0.54.0"
 dependencies = [
- "inayos-interface",
- "inayos-modules",
+ "clap",
+ "inayos-system",
+ "serde_json",
 ]
 
 [[package]]
-name = "inayos-arch-wsl"
+name = "inayos-before-firmware-update"
 version = "0.54.0"
 dependencies = [
- "inayos-interface",
- "inayos-modules",
+ "clap",
+ "inayos-guard",
 ]
 
 [[package]]
-name = "inayos-battery-app"
+name = "inayos-before-update"
 version = "0.54.0"
+dependencies = [
+ "clap",
+ "inayos-news-core",
+]
+
+[[package]]
+name = "inayos-boot-guard"
+version = "0.54.0"
+dependencies = [
+ "clap",
+ "inayos-guard",
+]
 
 [[package]]
 name = "inayos-guard"
@@ -1556,13 +1569,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "inayos-guard-app"
-version = "0.54.0"
-dependencies = [
- "inayos-guard",
 ]
 
 [[package]]
@@ -1576,7 +1582,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inayos-installer"
+name = "inayos-installer-iso"
 version = "0.54.0"
 dependencies = [
  "clap",
@@ -1593,11 +1599,15 @@ dependencies = [
  "clap",
  "crossterm",
  "inayos-modules",
- "inayos-utils",
+ "inayos-system",
  "ratatui",
  "serde_json",
  "xshell",
 ]
+
+[[package]]
+name = "inayos-low-battery"
+version = "0.54.0"
 
 [[package]]
 name = "inayos-modules"
@@ -1605,6 +1615,7 @@ version = "0.54.0"
 dependencies = [
  "base64 0.23.1",
  "embedded-dotfiles",
+ "inayos-system",
  "inayos-utils",
  "package-catalog",
  "serde",
@@ -1623,10 +1634,60 @@ dependencies = [
 ]
 
 [[package]]
-name = "inayos-news-app"
+name = "inayos-news"
+version = "0.54.0"
+dependencies = [
+ "clap",
+ "inayos-news-core",
+]
+
+[[package]]
+name = "inayos-news-core"
 version = "0.54.0"
 dependencies = [
  "roxmltree",
+]
+
+[[package]]
+name = "inayos-recovery-key"
+version = "0.54.0"
+dependencies = [
+ "clap",
+ "inayos-guard",
+]
+
+[[package]]
+name = "inayos-rollback"
+version = "0.54.0"
+dependencies = [
+ "clap",
+ "inayos-install-core",
+]
+
+[[package]]
+name = "inayos-setup"
+version = "0.54.0"
+dependencies = [
+ "inayos-interface",
+ "inayos-modules",
+]
+
+[[package]]
+name = "inayos-shared-desktop"
+version = "0.54.0"
+dependencies = [
+ "inayos-system",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "inayos-system"
+version = "0.54.0"
+dependencies = [
+ "base64 0.23.1",
+ "serde",
+ "xshell",
 ]
 
 [[package]]
@@ -1637,11 +1698,36 @@ dependencies = [
 ]
 
 [[package]]
-name = "inayos-ubuntu-devbox"
+name = "inayos-ubuntu-setup"
 version = "0.54.0"
 dependencies = [
  "inayos-interface",
  "inayos-modules",
+]
+
+[[package]]
+name = "inayos-ubuntu-update"
+version = "0.54.0"
+dependencies = [
+ "inayos-update-core",
+]
+
+[[package]]
+name = "inayos-update"
+version = "0.54.0"
+dependencies = [
+ "inayos-update-core",
+]
+
+[[package]]
+name = "inayos-update-core"
+version = "0.54.0"
+dependencies = [
+ "clap",
+ "crossterm",
+ "inayos-system",
+ "ratatui",
+ "xshell",
 ]
 
 [[package]]
@@ -1650,11 +1736,62 @@ version = "0.54.0"
 dependencies = [
  "package-catalog",
  "typed-fs-rs",
+]
+
+[[package]]
+name = "inayos-wait-for-screen"
+version = "0.54.0"
+dependencies = [
+ "clap",
+ "inayos-guard",
+]
+
+[[package]]
+name = "inayos-windows-modules"
+version = "0.54.0"
+dependencies = [
+ "embedded-dotfiles",
+ "inayos-modules",
+ "inayos-shared-desktop",
+ "inayos-system",
+ "inayos-utils",
+ "package-catalog",
+ "serde_json",
+ "typed-fs-rs",
  "xshell",
 ]
 
 [[package]]
-name = "inayos-windows"
+name = "inayos-windows-setup"
+version = "0.54.0"
+dependencies = [
+ "inayos-interface",
+ "inayos-modules",
+ "inayos-windows-modules",
+]
+
+[[package]]
+name = "inayos-windows-shared-desktop"
+version = "0.54.0"
+dependencies = [
+ "clap",
+ "inayos-shared-desktop",
+ "inayos-system",
+]
+
+[[package]]
+name = "inayos-windows-update"
+version = "0.54.0"
+dependencies = [
+ "clap",
+ "inayos-shared-desktop",
+ "inayos-system",
+ "inayos-update-core",
+ "xshell",
+]
+
+[[package]]
+name = "inayos-wsl-setup"
 version = "0.54.0"
 dependencies = [
  "inayos-interface",
@@ -1667,6 +1804,7 @@ version = "0.54.0"
 dependencies = [
  "clap",
  "inayos-interface",
+ "inayos-system",
  "regex",
  "serde_json",
  "sha2",
@@ -3034,6 +3172,10 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 [[package]]
 name = "repository-tests"
 version = "0.54.0"
+dependencies = [
+ "regex",
+ "serde_json",
+]
 
 [[package]]
 name = "roxmltree"
@@ -3182,6 +3324,7 @@ version = "1.0.151"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
 dependencies = [
+ "indexmap",
  "itoa",
  "memchr",
  "serde",

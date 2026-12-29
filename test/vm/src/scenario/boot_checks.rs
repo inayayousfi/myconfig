@@ -65,7 +65,7 @@ pub fn anti_cheat_failures(output: &str) -> Result<Vec<String>, String> {
     Ok(refused)
 }
 
-/// The result that `inayos-guard` records in its status file.
+/// The result that `inayos-boot-guard` records in its status file.
 #[derive(Debug, PartialEq, Eq)]
 pub struct GuardStatus {
     pub passed: bool,
@@ -391,7 +391,7 @@ mod tests {
 
     const ENTRIES: &str = "\
 == inayos+0.conf
-# Written by inayos-guard after each change to the boot files.
+# Written by inayos-boot-guard after each change to the boot files.
 title InayOS
 linux /EFI/inayos/boot/aaaa-vmlinuz-linux
 initrd /EFI/inayos/boot/bbbb-initramfs-linux.img

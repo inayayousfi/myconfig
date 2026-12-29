@@ -9,18 +9,25 @@ use super::boot_checks::{self, Entries, GuardStatus};
 use super::{Scenario, StepError, sudo};
 use crate::ssh::Guest;
 
+/// The programs of the boot guard, which work on the same record.
+const GUARD_PROGRAMS: [&str; 4] = [
+    "inayos-boot-guard",
+    "inayos-wait-for-screen",
+    "inayos-before-firmware-update",
+    "inayos-recovery-key",
+];
 const SECURE_BOOT_VARIABLE: &str =
     "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c";
-pub(super) const GUARD: &str = "/usr/bin/inayos-guard";
-const GUARD_STATUS: &str = "/var/lib/inayos-guard/status.json";
-const GUARD_FAILED: &str = "/var/lib/inayos-guard/failed";
+pub(super) const GUARD: &str = "/usr/bin/inayos-boot-guard";
+const GUARD_STATUS: &str = "/var/lib/inayos-boot-guard/status.json";
+const GUARD_FAILED: &str = "/var/lib/inayos-boot-guard/failed";
 /// Prints each entry of the guard after a line with its file name.
 const ENTRIES_SCRIPT: &str = "sh -c 'cd /efi/loader/entries && for file in inayos*.conf; do echo \"== $file\"; cat \"$file\"; done'";
 const BREAK_SCRIPT: &str = include_str!("../../scenario/break-boot.sh");
 const ANTI_CHEAT_SCRIPT: &str = include_str!("../../scenario/check-anti-cheat.sh");
 const BREAK_DROP_IN: &str = "/etc/mkinitcpio.conf.d/zz-test-break.conf";
 const BREAK_START_SCRIPT: &str = include_str!("../../scenario/break-start.sh");
-const GUARD_BOOT_UNIT: &str = "inayos-guard-boot.service";
+const GUARD_BOOT_UNIT: &str = "inayos-boot-guard.service";
 const GUARD_BOOT_WAITS: u32 = 30;
 /// What the guard says in a system started from a snapshot.
 const FROM_SNAPSHOT: &str = "this is InayOS from before the last update";
@@ -124,14 +131,17 @@ impl Scenario {
     /// Puts the guard built from the working tree in place of the installed one, and checks
     /// that it passes on the system before the broken transaction.
     pub(super) fn put_fresh_guard(&mut self, user: &Guest) -> Result<(), StepError> {
-        let guard = self
-            .binaries
-            .iter()
-            .find(|binary| binary.executable == "inayos-guard")
-            .expect("the scenarios build the guard");
-        println!("vm: putting the guard built from the working tree in {GUARD}");
-        user.copy_to(&guard.local, "/tmp/inayos-guard")?;
-        user.run(&sudo(&format!("install -m 755 /tmp/inayos-guard {GUARD}")))?;
+        println!("vm: putting the guard built from the working tree in place");
+        for name in GUARD_PROGRAMS {
+            let program = self
+                .binaries
+                .iter()
+                .find(|binary| binary.executable == name)
+                .expect("the scenarios build the guard's programs");
+            let copy = format!("/tmp/{name}");
+            user.copy_to(&program.local, &copy)?;
+            user.run(&sudo(&format!("install -m 755 {copy} /usr/bin/{name}")))?;
+        }
         user.run_logged(
             &sudo(&format!("{GUARD} check-update")),
             &self.log("guard-before"),
@@ -299,7 +309,7 @@ impl Scenario {
         )))
     }
 
-    /// Waits until inayos-guard-boot.service has run in this boot, and checks that it exited
+    /// Waits until inayos-boot-guard.service has run in this boot, and checks that it exited
     /// with status 0.
     pub(super) fn check_guard_boot_ran(&self, user: &Guest) -> Result<(), StepError> {
         let command = format!(

@@ -105,8 +105,7 @@ fi
 if has claude; then
     unalias cco ccor 2>/dev/null
     function cco {
-        "$HOME/.local/bin/claude-config-helper" trust || return
-        "$HOME/.local/bin/claude-config-helper" onboarded || return
+        inayos-before-claude || return
         IS_DEMO=1 claude --dangerously-skip-permissions "$@"
     }
     function ccor {
@@ -114,8 +113,7 @@ if has claude; then
             print -u2 -- "ccor: Claude cannot save trust for your home directory. Enter a project directory first."
             return 1
         fi
-        "$HOME/.local/bin/claude-config-helper" trust || return
-        "$HOME/.local/bin/claude-config-helper" onboarded || return
+        inayos-before-claude || return
         claude remote-control --permission-mode bypassPermissions "$@"
     }
 fi
@@ -189,8 +187,10 @@ y() {
 if $IS_MACOS; then
     # macOS-specific: bootout GUI session
     bootout-gui() { launchctl bootout gui/$UID; }
+elif has inayos-ubuntu-update; then
+    alias update='inayos-ubuntu-update'
 elif $IS_LINUX; then
-    alias update='inayos update'
+    alias update='inayos-update'
 fi
 
 # ============================================================================

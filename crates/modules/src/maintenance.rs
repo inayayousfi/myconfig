@@ -36,6 +36,8 @@ const PACKAGES: &[Package] = &[
 ];
 /// The program that the news hook and the login notification run.
 const NEWS: &str = "/usr/bin/inayos-news";
+/// The program of the pacman hook and of the notification at login.
+const BEFORE_UPDATE: &str = "/usr/bin/inayos-before-update";
 /// The folder of the news read mark. Root and the wheel group own it, and new files in it
 /// get the wheel group, so the user marks the news read without sudo.
 const NEWS_FOLDER: &str = "/var/lib/inayos-news";
@@ -209,10 +211,12 @@ impl Module for Maintenance {
     fn verify(&self, ctx: &Context) -> ModuleResult {
         let sh = ctx.shell;
         verify_packages(ctx, PACKAGES)?;
-        if !ctx.succeeds(cmd!(sh, "test -x {NEWS}"))? {
-            return Err(
-                format!("{NEWS} is missing, so the news hook fails before every upgrade").into(),
-            );
+        for program in [NEWS, BEFORE_UPDATE] {
+            if !ctx.succeeds(cmd!(sh, "test -x {program}"))? {
+                return Err(
+                    format!("{program} is missing, so the inayos package is incomplete").into(),
+                );
+            }
         }
         for (path, file, _) in files() {
             if !is_current(ctx, &path, file.content)? {

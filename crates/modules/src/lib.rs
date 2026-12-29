@@ -5,27 +5,31 @@ mod context;
 mod deploy;
 pub mod leftovers;
 mod package_manager;
+mod platform;
 pub mod runner;
 mod setting;
 pub mod state;
 mod support;
+#[cfg(all(any(test, feature = "testing"), unix))]
+pub mod testing;
 #[cfg(all(test, unix))]
 mod tests;
 
-pub use context::{
-    Applied, Context, Event, Interaction, RunMode, ServiceScope, ServiceState, Step, Unanswered,
+pub use context::{Applied, Context, ServiceScope, ServiceState};
+pub use inayos_system::{
+    Error, Event, Interaction, RunMode, Step, SystemResult as ModuleResult, Unanswered,
 };
-pub use inayos_utils::PackageSystem;
 pub use package_catalog::Package;
-pub use setting::Setting;
+pub use package_manager::{PackageManager, names};
+pub use platform::{Arch, Platform, Ubuntu};
+pub use setting::{Kind, PRESENT, Setting};
+pub use support::{copy_embedded, verify_embedded, verify_packages, with_temporary_directory};
 
 mod agent_config;
 mod agents_packages;
 mod android_phone;
 mod appimage;
 mod apt_repository;
-mod arch_wsl;
-mod autohotkey;
 mod axidev_osk;
 mod base;
 mod battery;
@@ -53,45 +57,32 @@ mod kanata;
 mod kanata_kde;
 mod kde_plasma;
 mod kernel;
-mod llvm_path;
 mod login;
 mod maintenance;
 mod math;
 mod media;
 mod neovim;
-mod oh_my_posh;
-mod oh_my_posh_font;
-mod package_group;
 mod pacman_key;
 mod pipewire;
 mod plasma_version;
-mod plex_serif_font;
-mod powershell_profile;
 mod printing;
 mod profile_packages;
-mod registry_tweaks;
 mod release_archive;
 mod runtimes;
 mod secure_boot;
-mod shared_desktop;
 mod snapshots;
 mod ssh;
 mod system_monitor;
 mod system_tuning;
 mod tailscale;
-mod taskbar_auto_hide;
 mod terminal_tools;
 mod wake_sources;
-mod windows_editor;
-mod windows_terminal;
 mod zsh;
 
-pub use agent_config::{AgentConfigCopied, AgentConfigStowed};
+pub use agent_config::{AgentConfigStowed, apply_mcp_servers};
 pub use agents_packages::AgentsPackages;
 pub use android_phone::AndroidPhone;
 pub use appimage::AppImage;
-pub use arch_wsl::ArchWsl;
-pub use autohotkey::AutoHotkey;
 pub use axidev_osk::AxidevOsk;
 pub use base::Base;
 pub use battery::Battery;
@@ -118,45 +109,26 @@ pub use kanata::Kanata;
 pub use kanata_kde::KanataKde;
 pub use kde_plasma::KdePlasma;
 pub use kernel::Kernel;
-pub use llvm_path::LlvmPath;
 pub use login::Login;
 pub use maintenance::Maintenance;
 pub use math::Math;
 pub use media::Media;
 pub use neovim::{Neovim, NeovimSource};
-pub use oh_my_posh::OhMyPosh;
-pub use oh_my_posh_font::OhMyPoshFont;
-pub use package_group::PackageGroup;
 pub use pipewire::Pipewire;
 pub use plasma_version::PlasmaVersion;
-pub use plex_serif_font::PlexSerifFont;
-pub use powershell_profile::PowerShellProfile;
 pub use printing::Printing;
 pub use profile_packages::unnamed_packages;
-pub use registry_tweaks::RegistryTweaks;
 pub use runtimes::Runtimes;
 pub use secure_boot::SecureBoot;
-pub use shared_desktop::SharedDesktop;
 pub use snapshots::Snapshots;
 
-/// Steps that `inayos internal` runs on behalf of a module, such as an elevated child.
-pub mod internal {
-    pub use crate::shared_desktop::{elevated_move, elevated_move_back};
-    pub use crate::support::{is_administrator, restart_elevated};
-}
 pub use ssh::{Ssh, SshServer};
 pub use system_monitor::SystemMonitor;
 pub use system_tuning::SystemTuning;
 pub use tailscale::Tailscale;
-pub use taskbar_auto_hide::TaskbarAutoHide;
 pub use terminal_tools::TerminalTools;
 pub use wake_sources::WakeSources;
-pub use windows_editor::WindowsEditor;
-pub use windows_terminal::WindowsTerminal;
 pub use zsh::Zsh;
-
-pub type Error = Box<dyn std::error::Error + Send + Sync>;
-pub type ModuleResult<T = ()> = Result<T, Error>;
 
 /// What a module needs on the machine. `remove` asks before undoing something
 /// that another installed module in the profile lists here.
@@ -213,17 +185,4 @@ pub trait Module: Sync {
     /// Steps that recorded changes cannot express, such as letting a package manager
     /// take out what it installed. The runner then undoes the recorded changes.
     fn remove(&self, ctx: &Context) -> ModuleResult;
-
-    /// How to update what the module installs outside the system's package manager. It
-    /// lists only what is on the machine now, whoever installed it.
-    fn updates(&self, _ctx: &Context) -> ModuleResult<Vec<Update>> {
-        Ok(Vec::new())
-    }
-}
-
-/// One program or group of programs that updates apart from the others, so its failure
-/// stops no other update. It records nothing: `remove` still undoes the install.
-pub struct Update {
-    pub name: &'static str,
-    pub run: fn(&Context) -> ModuleResult,
 }

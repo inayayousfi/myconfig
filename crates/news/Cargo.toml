@@ -1,0 +1,7 @@
+[package]
+name = "inayos-news-core"
+version.workspace = true
+edition = "2024"
+
+[dependencies]
+roxmltree = "0.20.0"

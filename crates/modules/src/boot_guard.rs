@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use embedded_dotfiles::BOOT_GUARD_ASSETS;
+use inayos_system::signed_kernel::esp;
 use serde::Deserialize;
 use typed_fs_rs::{EmbeddedDirectory, EmbeddedFile};
 use xshell::cmd;
@@ -16,7 +17,6 @@ use xshell::cmd;
 use crate::{
     BootLoader, Context, Footprint, InayosRepository, Module, ModuleResult, Need, Package,
     SecureBoot, ServiceScope,
-    boot_config::esp,
     boot_loader::installed_loader,
     support::{read_system_bytes, read_system_file, verify_packages},
 };
@@ -30,17 +30,22 @@ impl BootGuard {
 /// The guard and its hook, and `notify-send`, which the notification service runs.
 const PACKAGES: &[Package] = &[Package::Inayos, Package::Libnotify];
 /// Where the `inayos` package puts the guard, which the hook and the services run.
-pub(crate) const GUARD: &str = "/usr/bin/inayos-guard";
+pub(crate) const GUARD: &str = "/usr/bin/inayos-boot-guard";
+/// The program that keeps the encrypted disk opening by itself after the Secure Boot state
+/// changes, which fwupd's drop-in and the secure-boot module run.
+pub(crate) const BEFORE_FIRMWARE_UPDATE: &str = "/usr/bin/inayos-before-firmware-update";
+/// The program that confirms a boot, which `inayos-boot-guard-confirm.service` runs.
+const WAIT_FOR_SCREEN: &str = "/usr/bin/inayos-wait-for-screen";
 /// The pacman hook of the `inayos` package.
-const HOOK: &str = "/usr/share/libalpm/hooks/zzz-inayos-guard.hook";
+const HOOK: &str = "/usr/share/libalpm/hooks/zzz-inayos-boot-guard.hook";
 /// The guard's own folder, with the result of its last check.
-const STATE_FOLDER: &str = "/var/lib/inayos-guard";
-const STATUS: &str = "/var/lib/inayos-guard/status.json";
-const BOOT_SERVICE: &str = "inayos-guard-boot.service";
+const STATE_FOLDER: &str = "/var/lib/inayos-boot-guard";
+const STATUS: &str = "/var/lib/inayos-boot-guard/status.json";
+const BOOT_SERVICE: &str = "inayos-boot-guard.service";
 /// Confirms a changed system once its screen is up, or restarts it.
-const CONFIRM_SERVICE: &str = "inayos-guard-confirm.service";
+const CONFIRM_SERVICE: &str = "inayos-boot-guard-confirm.service";
 const NO_LOADER: &str = "the systemd-boot that the InayOS installer sets up";
-const NOTIFY_PATH: &str = "inayos-guard-notify.path";
+const NOTIFY_PATH: &str = "inayos-boot-guard-notify.path";
 
 /// The fields of the guard's status file that the module reads.
 #[derive(Deserialize)]
@@ -71,11 +76,15 @@ fn is_current(ctx: &Context, path: &Path, file: &EmbeddedFile) -> ModuleResult<b
     Ok(read_system_bytes(ctx, path)?.as_deref() == Some(file.content))
 }
 
-/// Fails unless the `inayos` package put the guard and its hook in place.
+/// Fails unless the `inayos` package put the programs and the hook in place.
 fn verify_guard(ctx: &Context) -> ModuleResult {
     let sh = ctx.shell;
-    if !ctx.succeeds(cmd!(sh, "sudo test -x {GUARD}"))? {
-        return Err(format!("{GUARD} is missing, so the inayos package is incomplete").into());
+    for program in [GUARD, BEFORE_FIRMWARE_UPDATE, WAIT_FOR_SCREEN] {
+        if !ctx.succeeds(cmd!(sh, "sudo test -x {program}"))? {
+            return Err(
+                format!("{program} is missing, so the inayos package is incomplete").into(),
+            );
+        }
     }
     if !ctx.succeeds(cmd!(sh, "sudo test -f {HOOK}"))? {
         return Err(format!(

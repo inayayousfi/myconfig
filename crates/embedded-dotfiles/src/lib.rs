@@ -18,6 +18,7 @@ embed_dir!(pub static PLASMA = "../../dotfiles/plasma");
 embed_dir!(pub static YAZI = "../../dotfiles/yazi");
 embed_dir!(pub static ZSH = "../../dotfiles/zsh");
 
+embed_dir!(pub static AGENT_CONFIG_ASSETS = "../../dotfiles/assets/agent-config");
 embed_dir!(pub static BOOT_LOADER_ASSETS = "../../dotfiles/assets/boot-loader");
 embed_dir!(pub static KERNEL_ASSETS = "../../dotfiles/assets/kernel");
 embed_dir!(pub static BOOT_GUARD_ASSETS = "../../dotfiles/assets/boot-guard");

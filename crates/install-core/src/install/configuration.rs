@@ -1,4 +1,4 @@
-//! Runs `inayos install` and `inayos verify` as the user inside the new system, in installer
+//! Runs `inayos-setup install` and `inayos-setup verify` as the user inside the new system, in installer
 //! mode: first for the vital modules, whose failure stops the install, then for the comfort
 //! modules, whose failure leaves a working system that names them. With Secure Boot, it
 //! enrolls the keys of the new system between the installs and the verifies, once the vital
@@ -9,10 +9,10 @@ use super::{Machine, TARGET, checks::ModulePlan, user::NewUser};
 use crate::{Answers, Error, host::Command, inventory, modules::SECURE_BOOT_MODULE};
 
 /// Where the `inayos` package puts the InayOS binary in the new system.
-pub(crate) const SYSTEM_BINARY: &str = "/usr/bin/inayos";
+pub(crate) const SYSTEM_BINARY: &str = "/usr/bin/inayos-setup";
 /// Where the `inayos` package puts the boot guard in the new system.
-pub(crate) const GUARD_BINARY: &str = "/usr/bin/inayos-guard";
-/// Where the questions' answers wait for `inayos install`, inside the new system.
+pub(crate) const GUARD_BINARY: &str = "/usr/bin/inayos-boot-guard";
+/// Where the questions' answers wait for `inayos-setup install`, inside the new system.
 /// `arch-chroot -S` mounts an empty `/tmp`, so the file lives in `/var/tmp`.
 pub(crate) const QUESTIONS: &str = "/var/tmp/inayos-answers.json";
 
@@ -41,7 +41,7 @@ pub(crate) fn run(
             .args(modules.iter().cloned())
     };
 
-    // `inayos install` without names installs the whole profile, so an empty list runs
+    // `inayos-setup install` without names installs the whole profile, so an empty list runs
     // nothing.
     if !plan.vital.is_empty() {
         m.sink.step("Installing the vital InayOS modules");
@@ -89,7 +89,7 @@ fn comfort(m: &Machine, step: &str, command: Command) -> Result<bool, Error> {
 
 /// What the install says when comfort modules failed.
 pub(crate) const COMFORT_FAILED: &str = "Some optional InayOS modules failed. The system works without them: \
-     after the first login, run `inayos install` to try them again";
+     after the first login, run `inayos-setup install` to try them again";
 
 /// The firmware's built-in signature database.
 const FIRMWARE_DEFAULT_DB: &str =
@@ -127,15 +127,19 @@ fn in_target(path: &str) -> std::path::PathBuf {
 }
 
 /// `inayos` run as `user` in the new system: no login session, a cleared environment, and
-/// systemd told it runs offline. `arch-chroot -S` mounts an empty `/tmp` that only root can
-/// write, so temporary files go to `/var/tmp`.
+/// systemd told it runs offline. `arch-chroot -S` mounts a small, empty `/tmp` that only root
+/// can write, so temporary files go to `/var/tmp`. Programs that use `/tmp` whatever `TMPDIR`
+/// says, such as `dbus-daemon` for its socket, need it open to everyone, as on any system.
 fn as_user(user: &str) -> Command {
     Command::action("arch-chroot").args([
         "-S",
         "-u",
         user,
         TARGET,
-        "env",
+        "sh",
+        "-c",
+        "sudo chmod 1777 /tmp && exec env \"$@\"",
+        "sh",
         "SYSTEMD_OFFLINE=1",
         "TMPDIR=/var/tmp",
         SYSTEM_BINARY,

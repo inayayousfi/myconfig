@@ -1,0 +1,13 @@
+[package]
+name = "inayos-before-claude"
+version.workspace = true
+edition = "2024"
+
+[dependencies]
+inayos-system = { path = "../../crates/system" }
+clap = { version = "4.6.7", features = ["derive"] }
+# Claude's file keeps the order and the numbers it had.
+serde_json = { version = "1.0.151", features = [
+  "float_roundtrip",
+  "preserve_order",
+] }

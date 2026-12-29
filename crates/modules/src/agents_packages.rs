@@ -2,7 +2,7 @@
 use xshell::cmd;
 
 use crate::{
-    Context, Footprint, Module, ModuleResult, Need, Package, Update,
+    Context, Footprint, Module, ModuleResult, Need, Package,
     support::{agent_tool_path, require_executable, verify_packages, with_temporary_directory},
 };
 
@@ -71,14 +71,6 @@ fn install_antigravity(ctx: &Context) -> ModuleResult {
     require_executable(&agy)
 }
 
-/// Runs a command with the agents' folders on PATH.
-fn run_agent_tool(ctx: &Context, program: &str, arguments: &[&str]) -> ModuleResult {
-    let sh = ctx.shell;
-    let _bun = sh.push_env("BUN_INSTALL", ctx.home.join(".bun"));
-    let _path = sh.push_env("PATH", agent_tool_path(ctx)?);
-    ctx.run_in_terminal(cmd!(sh, "{program} {arguments...}"))
-}
-
 fn install_chromium(ctx: &Context) -> ModuleResult {
     let playwright_cli = AgentsPackages::playwright_cli(ctx);
     ctx.run(cmd!(
@@ -86,39 +78,6 @@ fn install_chromium(ctx: &Context) -> ModuleResult {
         "{playwright_cli} install --only-shell chromium"
     ))
 }
-
-/// The updates of the agents and their tools, each with the program it needs on PATH.
-const UPDATES: [(&str, Update); 4] = [
-    (
-        "bun",
-        Update {
-            name: "global Bun packages",
-            run: |ctx| run_agent_tool(ctx, "bun", &["update", "--global"]),
-        },
-    ),
-    (
-        "claude",
-        Update {
-            name: "Claude Code",
-            run: |ctx| run_agent_tool(ctx, "claude", &["update"]),
-        },
-    ),
-    (
-        "pi",
-        Update {
-            name: "Pi and its extensions",
-            // Without --no-approve, the files of the project it runs in take part.
-            run: |ctx| run_agent_tool(ctx, "pi", &["update", "--all", "--no-approve"]),
-        },
-    ),
-    (
-        "agy",
-        Update {
-            name: "Antigravity",
-            run: |ctx| run_agent_tool(ctx, "agy", &["update"]),
-        },
-    ),
-];
 
 impl AgentsPackages {
     fn packages(&self) -> Vec<Package> {
@@ -207,22 +166,5 @@ impl Module for AgentsPackages {
         let _bun = sh.push_env("BUN_INSTALL", &bun);
         let _path = sh.push_env("PATH", agent_tool_path(ctx)?);
         ctx.run(cmd!(sh, "bun remove --global {packages...}"))
-    }
-
-    fn updates(&self, ctx: &Context) -> ModuleResult<Vec<Update>> {
-        let _path = ctx.shell.push_env("PATH", agent_tool_path(ctx)?);
-        let mut updates: Vec<Update> = UPDATES
-            .into_iter()
-            .filter(|(program, _)| ctx.find_program(program).is_ok())
-            .map(|(_, update)| update)
-            .collect();
-        // Each Playwright version wants its own Chromium, so this follows the Bun packages.
-        if Self::playwright_cli(ctx).exists() {
-            updates.push(Update {
-                name: "Chromium for Playwright",
-                run: install_chromium,
-            });
-        }
-        Ok(updates)
     }
 }

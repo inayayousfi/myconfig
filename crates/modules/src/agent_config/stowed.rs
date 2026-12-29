@@ -7,8 +7,8 @@ use crate::{
     Applied, Context, Footprint, Module, ModuleResult, Need, Package, ServiceScope,
     deploy::verify_package,
     support::{
-        agent_tool_path, configure_input_access, input_access_settings, require_executable,
-        require_programs, user_runtime_directory, verify_input_access,
+        agent_tool_path, configure_input_access, input_access_settings, require_programs,
+        user_runtime_directory, verify_input_access,
     },
 };
 
@@ -173,10 +173,7 @@ impl Module for AgentConfigStowed {
         require_programs(ctx, &["jq"])?;
         configure_fx_playwright(ctx)?;
         configure_antigravity(ctx)?;
-        let helper = ctx.home.join(".local/bin/claude-config-helper");
-        require_executable(&helper)?;
-        super::record_mcp_servers(ctx)?;
-        ctx.run(cmd!(sh, "{helper} mcp apply"))?;
+        super::apply_mcp_servers(ctx)?;
 
         if self.ydotool {
             require_programs(ctx, &["ydotool", "systemctl"])?;
@@ -221,7 +218,6 @@ impl Module for AgentConfigStowed {
             }
         }
         verify_antigravity(ctx)?;
-        require_executable(&ctx.home.join(".local/bin/claude-config-helper"))?;
         if self.ydotool {
             verify_input_access(ctx, "ydotool")?;
             ctx.run(cmd!(

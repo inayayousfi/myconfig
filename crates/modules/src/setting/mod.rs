@@ -9,7 +9,7 @@ use crate::{Context, ModuleResult, support::config_home};
 pub(crate) use kde_key::Entries as KdeEntries;
 
 /// The value of a setting that only exists or not, such as a group membership.
-pub(crate) const PRESENT: &str = "present";
+pub const PRESENT: &str = "present";
 
 /// The `XDG_CONFIG_DIRS` for the `plasma-apply-*` tools, with the user's `kdedefaults`
 /// folder first. A Plasma session puts it there, and it holds the global theme's defaults:
@@ -34,7 +34,6 @@ fn kde_config_dirs(ctx: &Context) -> std::ffi::OsString {
 mod accent_color;
 mod claude_mcp_server;
 mod color_scheme;
-mod controlled_folder_access_app;
 mod cursor_theme;
 mod docker_context;
 mod docker_current_context;
@@ -50,15 +49,12 @@ mod kernel_option;
 mod kwin_rule;
 mod login_shell;
 mod look_and_feel;
-mod machine_path_entry;
 mod pacman_repository;
 mod plasma_panels;
-pub(crate) mod registry_value;
 mod rustup_default;
 mod tailscale_operator;
-mod taskbar_auto_hide;
-mod user_environment;
 mod vscodium_extension;
+mod windows;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Setting {
@@ -166,7 +162,7 @@ fn vscodium_command() -> String {
 }
 
 /// How one kind of setting is named, read, written and deleted.
-trait Kind {
+pub trait Kind {
     fn describe(&self) -> String;
 
     /// The current value, or `None` when the setting does not exist.
@@ -224,31 +220,25 @@ impl Setting {
             Self::ClaudeMcpServer { name } => Box::new(claude_mcp_server::ClaudeMcpServer { name }),
             Self::DockerContext { name } => Box::new(docker_context::DockerContext { name }),
             Self::DockerCurrentContext => Box::new(docker_current_context::DockerCurrentContext),
-            Self::UserEnvironment { name } => Box::new(user_environment::UserEnvironment { name }),
             Self::TailscaleOperator => Box::new(tailscale_operator::TailscaleOperator),
             Self::FlatpakRemote { name, from } => {
                 Box::new(flatpak_remote::FlatpakRemote { name, from })
             }
-            Self::RegistryValue { key, name } => {
-                Box::new(registry_value::RegistryValue { key, name })
-            }
-            Self::MachinePathEntry { entry } => {
-                Box::new(machine_path_entry::MachinePathEntry { entry })
-            }
-            Self::TaskbarAutoHide => Box::new(taskbar_auto_hide::TaskbarAutoHide),
             Self::InitramfsHook { hook } => Box::new(initramfs_hook::InitramfsHook { hook }),
             Self::KernelOption { name } => Box::new(kernel_option::KernelOption { name }),
             Self::VscodiumExtension { id, editor } => {
                 Box::new(vscodium_extension::VscodiumExtension { id, editor })
             }
             Self::JsonKey { file, key } => Box::new(json_key::JsonKey { file, key }),
-            Self::ControlledFolderAccessApp { path } => {
-                Box::new(controlled_folder_access_app::ControlledFolderAccessApp { path })
-            }
             Self::KwinRule { name } => Box::new(kwin_rule::KwinRule { name }),
             Self::PacmanRepository { name } => {
                 Box::new(pacman_repository::PacmanRepository { name })
             }
+            Self::UserEnvironment { .. }
+            | Self::RegistryValue { .. }
+            | Self::MachinePathEntry { .. }
+            | Self::TaskbarAutoHide
+            | Self::ControlledFolderAccessApp { .. } => Box::new(windows::Windows(self)),
         }
     }
 

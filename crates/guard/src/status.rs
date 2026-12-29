@@ -1,5 +1,5 @@
-//! The record of the last checks, `/var/lib/inayos-guard/status.json`, and the file
-//! `/var/lib/inayos-guard/failed` that exists while the record holds a failure, which the
+//! The record of the last checks, `/var/lib/inayos-boot-guard/status.json`, and the file
+//! `/var/lib/inayos-boot-guard/failed` that exists while the record holds a failure, which the
 //! desktop notification watches.
 //!
 //! The record holds the last result of each command and, at the top, their sum:
@@ -24,9 +24,9 @@ use crate::{
     time::rfc3339,
 };
 
-pub const STATE_DIR: &str = "/var/lib/inayos-guard";
-pub const STATUS_FILE: &str = "/var/lib/inayos-guard/status.json";
-pub const FAILED_FILE: &str = "/var/lib/inayos-guard/failed";
+pub const STATE_DIR: &str = "/var/lib/inayos-boot-guard";
+pub const STATUS_FILE: &str = "/var/lib/inayos-boot-guard/status.json";
+pub const FAILED_FILE: &str = "/var/lib/inayos-boot-guard/failed";
 
 /// The result of one command.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,7 +39,7 @@ pub struct CheckResult {
     /// leaves the normal system starting when no snapshot can start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_system_default: Option<bool>,
-    /// On an encrypted system, for `check-boot` and `prepare-firmware-update`: the TPM2
+    /// On an encrypted system, for `check-boot` and `inayos-before-firmware-update`: the TPM2
     /// slots of each LUKS volume after the command, one line per volume.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tpm: Vec<String>,
@@ -49,7 +49,7 @@ pub struct CheckResult {
     /// What the command left alone on purpose, and why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
-    /// For `prepare-firmware-update` only: the kernel's boot id, from
+    /// For `inayos-before-firmware-update` only: the kernel's boot id, from
     /// `/proc/sys/kernel/random/boot_id`, of the boot it ran in. `check-boot` keeps the
     /// temporary slots of a preparation made during the same boot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,7 +86,7 @@ pub struct Status {
     /// The last `check-boot`.
     #[serde(default)]
     pub boot: Option<CheckResult>,
-    /// The last `prepare-firmware-update` on an encrypted system, until a normal boot after
+    /// The last `inayos-before-firmware-update` on an encrypted system, until a normal boot after
     /// it binds the volumes again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub firmware: Option<CheckResult>,
@@ -189,7 +189,7 @@ pub fn record_with(
     Ok(status)
 }
 
-/// The status in plain words, for `inayos-guard status`.
+/// The status in plain words, for `inayos-boot-guard status`.
 pub fn describe(status: &Status) -> String {
     let mut text = String::new();
     // Only an encrypted system prepares firmware updates, so that line shows once it ran.

@@ -25,7 +25,8 @@ file_permissions+=(
     ["/usr/local/bin/inayos-live-welcome"]="0:0:755"
     ["/usr/local/bin/inayos-hibernation-check"]="0:0:755"
     ["/usr/local/bin/inayos-start-installer"]="0:0:755"
-    ["/usr/local/bin/inayos-installer"]="0:0:755"
-    ["/usr/local/lib/inayos/inayos"]="0:0:755"
+    ["/usr/local/bin/inayos-installer-iso"]="0:0:755"
+    ["/usr/local/bin/inayos-rollback"]="0:0:755"
+    ["/usr/local/lib/inayos/inayos-setup"]="0:0:755"
     ["/opt/axidev-osk/bin/axidev-osk"]="0:0:755"
 )

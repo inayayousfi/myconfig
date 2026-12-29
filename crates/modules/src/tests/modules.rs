@@ -5,10 +5,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Answers, Sandbox};
 use crate::{
     Base, Cli, Context, Docker, Footprint, Ghostty, Handy, Kanata, KanataKde, Module, ModuleResult,
-    Need, Package, PackageSystem, RunMode, Runtimes, ServiceScope, runner,
+    Need, Package, RunMode, Runtimes, ServiceScope, Ubuntu, runner,
+    testing::{Answers, SUDO, Sandbox, incomplete, program},
 };
 
 /// Fake system programs that keep their state under the sandbox, so modules run as on a
@@ -34,7 +34,7 @@ for argument in "$@"; do
     shift
 done
 {}"#,
-            super::SUDO
+            SUDO
         ),
     );
     sandbox.fake(
@@ -215,7 +215,7 @@ fn packages_are_uninstalled_only_when_installed() {
 
 #[test]
 fn apt_packages_are_uninstalled_only_when_installed() {
-    let sandbox = Sandbox::for_system("uninstall-apt", PackageSystem::Apt);
+    let sandbox = Sandbox::for_system("uninstall-apt", &Ubuntu);
     install_everything(&sandbox, &["ripgrep", "btop"]);
     let io = Answers::new(None);
     sandbox.with(&io, |ctx| {
@@ -356,7 +356,7 @@ fn folders_that_programs_write_into_stay_real_folders() {
 }
 
 #[test]
-fn the_agent_package_keeps_bin_and_claude_as_real_folders() {
+fn the_agent_package_keeps_claude_as_a_real_folder() {
     let sandbox = Sandbox::new("ai-folders");
     let io = Answers::new(None);
     sandbox
@@ -364,24 +364,120 @@ fn the_agent_package_keeps_bin_and_claude_as_real_folders() {
             runner::install(ctx, &[&Config("ai")], &[&Config("ai")])
         })
         .unwrap();
-    for folder in [".local/bin", ".claude"] {
-        let metadata = fs::symlink_metadata(sandbox.home.join(folder)).unwrap();
-        assert!(
-            metadata.is_dir() && !metadata.file_type().is_symlink(),
-            "{folder} was folded"
-        );
-    }
-    let helper = sandbox.home.join(".local/bin/claude-config-helper");
-    assert!(fs::metadata(&helper).unwrap().permissions().mode() & 0o111 != 0);
+    let metadata = fs::symlink_metadata(sandbox.home.join(".claude")).unwrap();
+    assert!(
+        metadata.is_dir() && !metadata.file_type().is_symlink(),
+        ".claude was folded"
+    );
+    let hook = sandbox.home.join(".claude/hooks/guard-env-files.py");
+    assert!(fs::metadata(&hook).unwrap().permissions().mode() & 0o111 != 0);
     assert_eq!(
-        fs::canonicalize(helper).unwrap(),
+        fs::canonicalize(hook).unwrap(),
         fs::canonicalize(
             sandbox
                 .home
-                .join("dotfiles/ai/.local/bin/claude-config-helper")
+                .join("dotfiles/ai/.claude/hooks/guard-env-files.py")
         )
         .unwrap()
     );
+}
+
+#[test]
+fn claude_gets_the_mcp_servers_whose_program_is_installed_once() {
+    let sandbox = Sandbox::new("mcp-servers");
+    let io = Answers::new(None);
+    let apply = || {
+        sandbox
+            .with(&io, |ctx| {
+                ctx.state()
+                    .borrow_mut()
+                    .begin(crate::state::Action::Install)?;
+                ctx.set_module("agent-config");
+                crate::apply_mcp_servers(ctx)
+            })
+            .unwrap()
+    };
+    if sandbox.with(&io, |ctx| ctx.find_program("claude").is_err()) {
+        apply();
+        assert!(io.notes.borrow()[0].contains("Claude Code is not installed"));
+    }
+    sandbox.fake(
+        "claude",
+        r#"printf 'claude %s\n' "$*" >> "$INAYOS_TEST_LOG""#,
+    );
+    apply();
+    assert!(
+        io.notes
+            .borrow()
+            .last()
+            .unwrap()
+            .contains("Skipped the MCP server playwright")
+    );
+    assert_eq!(sandbox.calls("claude"), 0);
+
+    let server = sandbox.home.join(".bun/bin/playwright-mcp");
+    fs::create_dir_all(server.parent().unwrap()).unwrap();
+    program(&server, "");
+    apply();
+    assert_eq!(
+        sandbox.calls("claude mcp add-json --scope user playwright"),
+        1
+    );
+
+    // Claude stores fields of its own; an unchanged server is left alone.
+    let stored = |arguments: &str| {
+        fs::write(
+            sandbox.home.join(".claude.json"),
+            format!(
+                r#"{{"mcpServers": {{"playwright": {{"type": "stdio", "command": "{}", "args": [{arguments}], "env": {{}}}}}}}}"#,
+                server.display()
+            ),
+        )
+        .unwrap();
+    };
+    stored(r#""--headless""#);
+    apply();
+    assert_eq!(sandbox.calls("claude mcp"), 1);
+    stored("");
+    apply();
+    assert_eq!(
+        sandbox.calls("claude mcp remove --scope user playwright"),
+        1
+    );
+    assert_eq!(
+        sandbox.calls("claude mcp add-json --scope user playwright"),
+        2
+    );
+}
+
+#[test]
+fn the_mcp_servers_are_read_where_claude_was_told_to_keep_its_state() {
+    let sandbox = Sandbox::new("mcp-servers-configured");
+    let folder = sandbox.home.join("claude");
+    let server = sandbox.home.join(".bun/bin/playwright-mcp");
+    for path in [folder.as_path(), server.parent().unwrap()] {
+        fs::create_dir_all(path).unwrap();
+    }
+    program(&server, "");
+    // Like Claude, it keeps the server in its configured folder and refuses a second one.
+    sandbox.fake(
+        "claude",
+        r#"state="$CLAUDE_CONFIG_DIR/.claude.json"
+[ "$2" = add-json ] && [ ! -e "$state" ] || exit 1
+printf '{"mcpServers": {"%s": %s}}' "$5" "$6" > "$state""#,
+    );
+    for _ in 0..2 {
+        sandbox
+            .with(&Answers::new(None), |ctx| {
+                let _folder = ctx.shell.push_env("CLAUDE_CONFIG_DIR", &folder);
+                ctx.state()
+                    .borrow_mut()
+                    .begin(crate::state::Action::Install)?;
+                ctx.set_module("agent-config");
+                crate::apply_mcp_servers(ctx)
+            })
+            .unwrap();
+    }
 }
 
 #[test]
@@ -2828,53 +2924,6 @@ fi"#,
 }
 
 #[test]
-fn update_skips_missing_agents_and_goes_on_after_a_failure() {
-    let sandbox = Sandbox::new("update");
-    let log = |name: &str, exit: u8| {
-        let script = format!("printf '{name} %s\\n' \"$*\" >> \"$INAYOS_TEST_LOG\"\nexit {exit}");
-        crate::tests::program(&sandbox.home.join(".local/bin").join(name), &script);
-    };
-    fs::create_dir_all(sandbox.home.join(".local/bin")).unwrap();
-    // Hides a Bun that the host may have.
-    log("bun", 0);
-    log("claude", 1);
-    log("agy", 0);
-    let agents = crate::AgentsPackages { extra: &[] };
-    let io = Answers::new(None);
-    let update = |system| {
-        let state = std::cell::RefCell::new(crate::state::StateStore::unrecorded());
-        let ctx = Context::new(
-            PackageSystem::Arch,
-            &sandbox.shell,
-            &sandbox.home,
-            &io,
-            &state,
-        );
-        let failures: Vec<String> = runner::update(&ctx, &[&agents], system)
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        failures
-    };
-    // Pi is not installed, which is no failure; Claude's failure is named.
-    let failures = update(true);
-    assert_eq!(failures.len(), 1, "{failures:?}");
-    assert!(failures[0].starts_with("Claude Code: "), "{failures:?}");
-    assert_eq!(sandbox.calls("paru -Syu --noconfirm"), 1);
-    assert_eq!(sandbox.calls("agy update"), 1);
-
-    log("claude", 0);
-    log("pi", 0);
-    assert_eq!(update(false), Vec::<String>::new());
-    assert_eq!(sandbox.calls("pi update --all"), 1);
-    assert_eq!(
-        sandbox.calls("paru -Syu"),
-        1,
-        "named modules leave the system alone"
-    );
-}
-
-#[test]
 fn vendor_apt_repositories_are_added_once_with_their_keys() {
     let sandbox = Sandbox::new("apt-repositories");
     system(&sandbox);
@@ -2898,7 +2947,7 @@ esac"#,
         Package::Ripgrep,
     ]
     .into_iter()
-    .map(|package| inayos_utils::resolve_package(package, PackageSystem::Apt).unwrap())
+    .map(|package| inayos_utils::resolve_package(package, package_catalog::UBUNTU).unwrap())
     .collect();
     let io = Answers::new(None);
     for _ in 0..2 {
@@ -3011,13 +3060,6 @@ exit 0"#,
     assert_eq!(sandbox.calls("pacman -S "), 0);
 }
 
-fn incomplete(result: Result<(), runner::InstallError>) -> runner::InstallReport {
-    match result {
-        Err(runner::InstallError::Incomplete(report)) => report,
-        other => panic!("expected an incomplete install, got {other:?}"),
-    }
-}
-
 #[test]
 fn install_goes_on_after_a_failure_and_skips_the_modules_that_need_it() {
     let sandbox = Sandbox::new("keep-going");
@@ -3090,96 +3132,6 @@ fn a_hard_need_left_out_of_the_run_must_verify() {
         .with(&io, |ctx| runner::install(ctx, &working, &run))
         .unwrap();
     assert_eq!(*io.notes.borrow(), ["dependent"]);
-}
-
-/// Fake PowerShells where Defender keeps its allowed apps in a file, and only an elevated
-/// pwsh changes them. With `refused`, the person refuses every administrator prompt.
-fn defender(sandbox: &Sandbox, refused: bool) {
-    let elevate = if refused { "exit 1" } else { ":" };
-    sandbox.fake(
-        "pwsh.exe",
-        &format!(
-            r#"allowed="$INAYOS_TEST_ROOT/allowed"
-case "$3" in
-    '$PROFILE') printf '%s\n' "$HOME/Documents/PowerShell/Microsoft.PowerShell_profile.ps1" ;;
-    *Get-MpPreference*) if [ -e "$allowed" ]; then echo allowed; else echo blocked; fi ;;
-    *-Verb\ RunAs*)
-        printf 'defender %s\n' "$INAYOS_ELEVATED_SCRIPT" >> "$INAYOS_TEST_LOG"; {elevate}
-        case "$INAYOS_ELEVATED_SCRIPT" in
-            *Add-MpPreference*) : > "$allowed" ;;
-            *Remove-MpPreference*) rm -f "$allowed" ;;
-        esac ;;
-esac"#
-        ),
-    );
-    sandbox.fake(
-        "powershell.exe",
-        r#"printf '%s\n' "$HOME/Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1""#,
-    );
-}
-
-#[test]
-fn a_refused_administrator_prompt_leaves_nothing_for_remove_to_ask_again() {
-    let sandbox = Sandbox::new("powershell-profile-refused");
-    defender(&sandbox, true);
-    let modules: [&dyn Module; 1] = [&crate::PowerShellProfile];
-    let io = Answers::new(None);
-    let report = incomplete(sandbox.with(&io, |ctx| runner::install(ctx, &modules, &modules)));
-    assert_eq!(report.failed.len(), 1);
-    sandbox
-        .with(&io, |ctx| runner::remove(ctx, &modules, &modules, false))
-        .unwrap();
-    assert_eq!(
-        sandbox.calls("Remove-MpPreference"),
-        0,
-        "remove showed an administrator prompt for an entry that was never added"
-    );
-}
-
-#[test]
-fn the_powershell_profile_allows_the_installer_through_controlled_folder_access_until_removed() {
-    let sandbox = Sandbox::new("powershell-profile");
-    defender(&sandbox, false);
-    let io = Answers::new(None);
-    sandbox
-        .with(&io, |ctx| {
-            runner::install(
-                ctx,
-                &[&crate::PowerShellProfile],
-                &[&crate::PowerShellProfile],
-            )
-        })
-        .unwrap();
-    assert!(sandbox.root.join("allowed").exists());
-    // The installer itself writes the profile, so it is the program Defender must allow.
-    let installer = std::env::current_exe().unwrap();
-    assert_eq!(
-        sandbox.calls(&format!(
-            "Add-MpPreference -ControlledFolderAccessAllowedApplications '{}'",
-            installer.display()
-        )),
-        1
-    );
-
-    sandbox
-        .with(&io, |ctx| {
-            runner::remove(
-                ctx,
-                &[&crate::PowerShellProfile],
-                &[&crate::PowerShellProfile],
-                false,
-            )
-        })
-        .unwrap();
-    assert!(!sandbox.root.join("allowed").exists());
-    assert_eq!(
-        sandbox.calls(&format!(
-            "Remove-MpPreference -ControlledFolderAccessAllowedApplications '{}'",
-            installer.display()
-        )),
-        1
-    );
-    assert!(!sandbox.home.join("Documents").exists());
 }
 
 /// Fake `gh` and `tailscale` that count as logged in after their login command, and log
@@ -3451,55 +3403,6 @@ fn accepting_after_a_decline_makes_verify_check_the_install_again() {
         report.failed.len(),
         1,
         "verify no longer passes on the decline"
-    );
-}
-
-#[test]
-fn remove_unregisters_the_arch_distribution_once_whatever_its_records_say() {
-    let sandbox = Sandbox::new("arch-wsl-remove");
-    sandbox.fake(
-        "wsl.exe",
-        r#"registered="$INAYOS_TEST_ROOT/distributions"
-case "$1" in
-    --list) cat "$registered" ;;
-    --unregister) printf 'wsl %s\n' "$*" >> "$INAYOS_TEST_LOG"
-        grep -Fxq "$2" "$registered" || exit 1
-        grep -Fxv "$2" "$registered" > "$registered.new"; mv "$registered.new" "$registered" ;;
-esac"#,
-    );
-    fs::write(
-        sandbox.root.join("distributions"),
-        "Ubuntu\nhost-subsystem\n",
-    )
-    .unwrap();
-    // Two installs that each recorded the distribution, as installs did before the record
-    // was kept to one.
-    let io = Answers::new(Some(true));
-    for _ in 0..2 {
-        sandbox.with(&io, |ctx| {
-            ctx.state()
-                .borrow_mut()
-                .begin(crate::state::Action::Install)
-                .unwrap();
-            ctx.set_module(crate::ArchWsl::NAME);
-            ctx.record(crate::state::Change::WslDistribution {
-                name: "host-subsystem".to_owned(),
-            })
-            .unwrap();
-        });
-    }
-    let modules: [&dyn Module; 1] = [&crate::ArchWsl];
-    sandbox
-        .with(&io, |ctx| runner::remove(ctx, &modules, &modules, false))
-        .unwrap();
-    assert_eq!(sandbox.calls("wsl --unregister host-subsystem"), 1);
-    assert_eq!(
-        fs::read_to_string(sandbox.root.join("distributions")).unwrap(),
-        "Ubuntu\n"
-    );
-    assert!(
-        sandbox.with(&io, |ctx| !runner::installed(ctx, &crate::ArchWsl)),
-        "the record of the distribution that was already gone still blocks remove"
     );
 }
 
@@ -4357,7 +4260,7 @@ for kernel in "$system"/boot/vmlinuz-*; do
 done"#;
 
 fn boot_guard_program(sandbox: &Sandbox, script: &str) {
-    let path = sandbox.root.join("system/usr/bin/inayos-guard");
+    let path = sandbox.root.join("system/usr/bin/inayos-boot-guard");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -4495,6 +4398,46 @@ fn secure_boot_on_a_running_system_asks_then_enrolls_after_the_last_signature() 
     for (name, result) in results {
         assert!(result.is_ok(), "{name}: {result:?}");
     }
+}
+
+#[test]
+fn an_encrypted_disk_gets_its_temporary_slot_before_the_keys_change() {
+    let sandbox = Sandbox::new("secure-boot-encrypted");
+    secure_boot_system(&sandbox);
+    let system_root = sandbox.root.join("system");
+    fs::create_dir_all(system_root.join("etc")).unwrap();
+    fs::write(
+        system_root.join("etc/crypttab.initramfs"),
+        "system UUID=1 - tpm2-device=auto\n",
+    )
+    .unwrap();
+    let modules: [&dyn Module; 1] = [&crate::SecureBoot];
+    let install = || {
+        sandbox.with(&Answers::new(Some(true)), |ctx| {
+            runner::install(ctx, &modules, &modules)
+        })
+    };
+    let error = install().unwrap_err().to_string();
+    assert!(
+        error.contains("/usr/bin/inayos-before-firmware-update is missing"),
+        "{error}"
+    );
+    assert_eq!(program_calls(&sandbox, "sbctl enroll-keys"), 0);
+
+    let slot = system_root.join("usr/bin/inayos-before-firmware-update");
+    program(&slot, "exit 1");
+    install().unwrap_err();
+    assert_eq!(program_calls(&sandbox, "sbctl enroll-keys"), 0);
+
+    program(&slot, r#"printf 'temporary slot\n' >> "$INAYOS_TEST_LOG""#);
+    install().unwrap();
+    let log = fs::read_to_string(sandbox.root.join("calls")).unwrap();
+    let calls: Vec<&str> = log.lines().collect();
+    let slot = call_position(&calls, 0, "temporary slot");
+    assert!(
+        slot < call_position(&calls, 0, "sbctl enroll-keys"),
+        "{log}"
+    );
 }
 
 #[test]
@@ -4698,18 +4641,21 @@ fn guarded_system(sandbox: &Sandbox) {
     fs::create_dir_all(system_root.join("usr/bin")).unwrap();
     fs::create_dir_all(system_root.join("usr/share/libalpm/hooks")).unwrap();
     fs::write(
-        system_root.join("usr/share/libalpm/hooks/zzz-inayos-guard.hook"),
-        include_str!("../../../../packaging/inayos/zzz-inayos-guard.hook"),
+        system_root.join("usr/share/libalpm/hooks/zzz-inayos-boot-guard.hook"),
+        include_str!("../../../../packaging/inayos/zzz-inayos-boot-guard.hook"),
     )
     .unwrap();
-    super::program(
-        &system_root.join("usr/bin/inayos-guard"),
-        r#"printf 'inayos-guard %s\n' "$*" >> "$INAYOS_TEST_LOG"
-mkdir -p "$INAYOS_TEST_ROOT/system/var/lib/inayos-guard"
-cp "$INAYOS_TEST_ROOT/guard-status" "$INAYOS_TEST_ROOT/system/var/lib/inayos-guard/status.json"
+    program(
+        &system_root.join("usr/bin/inayos-boot-guard"),
+        r#"printf 'inayos-boot-guard %s\n' "$*" >> "$INAYOS_TEST_LOG"
+mkdir -p "$INAYOS_TEST_ROOT/system/var/lib/inayos-boot-guard"
+cp "$INAYOS_TEST_ROOT/guard-status" "$INAYOS_TEST_ROOT/system/var/lib/inayos-boot-guard/status.json"
 mkdir -p "$INAYOS_TEST_ROOT/system/efi/loader/entries"
 printf 'title InayOS\n' > "$INAYOS_TEST_ROOT/system/efi/loader/entries/inayos+2.conf""#,
     );
+    for name in ["inayos-before-firmware-update", "inayos-wait-for-screen"] {
+        program(&system_root.join("usr/bin").join(name), "");
+    }
     fs::write(
         sandbox.root.join("guard-status"),
         r#"{"time":"2026-11-19T10:00:00Z","passed":true,"failures":[]}"#,
@@ -4718,11 +4664,11 @@ printf 'title InayOS\n' > "$INAYOS_TEST_ROOT/system/efi/loader/entries/inayos+2.
 }
 
 const GUARD_FILES: [&str; 5] = [
-    "/etc/systemd/system/inayos-guard-confirm.service",
-    "/etc/systemd/system/inayos-guard-boot.service",
-    "/etc/systemd/system/fwupd.service.d/inayos-guard.conf",
-    "/etc/systemd/user/inayos-guard-notify.path",
-    "/etc/systemd/user/inayos-guard-notify.service",
+    "/etc/systemd/system/inayos-boot-guard-confirm.service",
+    "/etc/systemd/system/inayos-boot-guard.service",
+    "/etc/systemd/system/fwupd.service.d/inayos-boot-guard.conf",
+    "/etc/systemd/user/inayos-boot-guard-notify.path",
+    "/etc/systemd/user/inayos-boot-guard-notify.service",
 ];
 
 #[test]
@@ -4747,33 +4693,33 @@ fn the_boot_guard_hooks_into_pacman_checks_once_at_install_and_reports_a_failed_
     assert_eq!(fwupd.len(), 3, "{fwupd:?}");
     assert_eq!(fwupd[0], "[Service]");
     assert!(
-        fwupd[1].starts_with("ExecStartPre=-+") && !fwupd[1].contains("inayos-guard "),
+        fwupd[1].starts_with("ExecStartPre=-+") && !fwupd[1].contains("inayos-boot-guard "),
         "{fwupd:?}"
     );
     assert!(
         fwupd[2].starts_with("ExecStopPost=+")
             && fwupd[2].contains("fwupd-*.cap")
-            && fwupd[2].contains("exec /usr/bin/inayos-guard prepare-firmware-update"),
+            && fwupd[2].contains("exec /usr/bin/inayos-before-firmware-update"),
         "{fwupd:?}"
     );
     assert!(enabled(
         &sandbox,
         ServiceScope::System,
-        "inayos-guard-boot.service"
+        "inayos-boot-guard.service"
     ));
     assert!(enabled(
         &sandbox,
         ServiceScope::User,
-        "inayos-guard-notify.path"
+        "inayos-boot-guard-notify.path"
     ));
-    assert_eq!(program_calls(&sandbox, "inayos-guard check-update"), 1);
+    assert_eq!(program_calls(&sandbox, "inayos-boot-guard check-update"), 1);
     let results = sandbox.with_mode(&io, RunMode::Installer, |ctx| runner::verify(ctx, &modules));
     for (name, result) in results {
         assert!(result.is_ok(), "{name}: {result:?}");
     }
 
     fs::write(
-        sandbox.root.join("system/var/lib/inayos-guard/status.json"),
+        sandbox.root.join("system/var/lib/inayos-boot-guard/status.json"),
         r#"{"time":"2026-11-19T10:05:00Z","passed":false,"failures":["the initramfs of 7.3.4-arch1-2 holds no kernel modules"]}"#,
     )
     .unwrap();
@@ -4787,7 +4733,7 @@ fn the_boot_guard_hooks_into_pacman_checks_once_at_install_and_reports_a_failed_
     assert!(!report.unanswered);
     for path in GUARD_FILES
         .into_iter()
-        .chain(["/var/lib/inayos-guard/status.json"])
+        .chain(["/var/lib/inayos-boot-guard/status.json"])
     {
         assert_eq!(system_file(&sandbox, path), None, "{path} is still there");
     }
@@ -4798,12 +4744,12 @@ fn the_boot_guard_hooks_into_pacman_checks_once_at_install_and_reports_a_failed_
     assert!(!enabled(
         &sandbox,
         ServiceScope::System,
-        "inayos-guard-boot.service"
+        "inayos-boot-guard.service"
     ));
     assert!(!enabled(
         &sandbox,
         ServiceScope::User,
-        "inayos-guard-notify.path"
+        "inayos-boot-guard-notify.path"
     ));
 }
 
@@ -4811,7 +4757,7 @@ fn the_boot_guard_hooks_into_pacman_checks_once_at_install_and_reports_a_failed_
 fn an_inayos_package_without_the_guard_fails_before_any_unit_is_written() {
     let sandbox = Sandbox::new("boot-guard-missing");
     guarded_system(&sandbox);
-    fs::remove_file(sandbox.root.join("system/usr/bin/inayos-guard")).unwrap();
+    fs::remove_file(sandbox.root.join("system/usr/bin/inayos-boot-guard")).unwrap();
     let modules: [&dyn Module; 1] = [&crate::BootGuard];
     let io = Answers::new(None);
     let error = sandbox
@@ -4822,13 +4768,13 @@ fn an_inayos_package_without_the_guard_fails_before_any_unit_is_written() {
     assert!(
         error
             .to_string()
-            .contains("/usr/bin/inayos-guard is missing"),
+            .contains("/usr/bin/inayos-boot-guard is missing"),
         "{error}"
     );
     for path in GUARD_FILES {
         assert_eq!(system_file(&sandbox, path), None, "{path} was written");
     }
-    assert_eq!(program_calls(&sandbox, "inayos-guard check-update"), 0);
+    assert_eq!(program_calls(&sandbox, "inayos-boot-guard check-update"), 0);
 }
 
 const RESCUE_FILES: [&str; 4] = [
@@ -5314,7 +5260,9 @@ fn hibernation_creates_a_swap_file_as_large_as_the_memory_and_its_unit_until_rem
         })
         .unwrap_err();
     assert!(
-        error.to_string().contains("inayos remove hibernation"),
+        error
+            .to_string()
+            .contains("inayos-setup remove hibernation"),
         "{error}"
     );
     assert_eq!(fs::metadata(&swap_file).unwrap().len(), 1 << 30);
@@ -5421,7 +5369,7 @@ fn bootvine_joins_the_kernel_options_of_the_unified_kernel_image_and_rebuilds_it
 
 #[test]
 fn neovim_from_its_release_needs_the_pinned_checksum_and_remove_takes_it_back() {
-    let sandbox = Sandbox::for_system("neovim-release", PackageSystem::Apt);
+    let sandbox = Sandbox::for_system("neovim-release", &Ubuntu);
     let io = Answers::new(None);
     let neovim = crate::Neovim {
         source: crate::NeovimSource::Release,
@@ -5432,7 +5380,7 @@ fn neovim_from_its_release_needs_the_pinned_checksum_and_remove_takes_it_back() 
     // matches the pinned one only while `good-checksum` exists.
     let release = sandbox.root.join("release");
     fs::create_dir_all(release.join("nvim-linux-x86_64/bin")).unwrap();
-    super::program(&release.join("nvim-linux-x86_64/bin/nvim"), "exit 0");
+    program(&release.join("nvim-linux-x86_64/bin/nvim"), "exit 0");
     let archive = sandbox.root.join("nvim.tar.gz");
     assert!(
         std::process::Command::new("tar")
@@ -5848,7 +5796,7 @@ case "$1" in -Q|-S) exit 1 ;; esac"#,
     let io = Answers::new(None);
     let report = incomplete(sandbox.with(&io, |ctx| runner::install(ctx, &modules, &modules)));
     assert!(
-        report.failed[0].error.contains("inayos update"),
+        report.failed[0].error.contains("inayos-update"),
         "{}",
         report.failed[0].error
     );
@@ -5920,7 +5868,7 @@ fn drivers_install_the_firmware_the_kernel_loaded_and_the_packages_of_the_hardwa
     let results = sandbox.with(&io, |ctx| runner::verify(ctx, &modules));
     let error = results[0].1.as_ref().unwrap_err().to_string();
     assert!(
-        error.contains("vulkan-radeon") && error.contains("inayos drivers install"),
+        error.contains("vulkan-radeon") && error.contains("inayos-setup install drivers"),
         "{error}"
     );
 
@@ -6017,14 +5965,6 @@ esac"#,
     for (name, result) in sandbox.with(&io, |ctx| runner::verify(ctx, &modules)) {
         assert!(result.is_ok(), "{name}: {result:?}");
     }
-
-    sandbox.with(&io, |ctx| {
-        for update in crate::Games.updates(ctx).unwrap() {
-            (update.run)(ctx).unwrap();
-        }
-    });
-    assert!(proton.join("updated").exists());
-    assert_eq!(fs::read_to_string(&marker).unwrap(), "steam");
 }
 
 /// The fakes cannot show that UPower applies the limit or powers the system off.
@@ -6048,7 +5988,7 @@ fn the_battery_module_keeps_a_charge_limit_that_the_person_turned_off() {
     assert!(enabled(
         &sandbox,
         ServiceScope::User,
-        "inayos-battery.service"
+        "inayos-low-battery.service"
     ));
 
     fs::write(root.join(&CHARGE_LIMIT[1..]), "0").unwrap();
@@ -6062,6 +6002,6 @@ fn the_battery_module_keeps_a_charge_limit_that_the_person_turned_off() {
     assert!(!enabled(
         &sandbox,
         ServiceScope::User,
-        "inayos-battery.service"
+        "inayos-low-battery.service"
     ));
 }

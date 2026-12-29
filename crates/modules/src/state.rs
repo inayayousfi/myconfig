@@ -6,16 +6,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use base64::{Engine, engine::general_purpose::STANDARD};
+pub use inayos_system::Snapshot as Previous;
+use inayos_system::remove_user_path;
+pub(crate) use inayos_system::{set_executable, symlink};
 use inayos_utils::PackageSpec;
 use package_catalog::Package;
 use serde::{Deserialize, Serialize};
 use xshell::cmd;
 
-use crate::{
-    Context, ModuleResult, ServiceScope, Setting,
-    context::{remove_user_path, scope_argument},
-};
+use crate::{Context, ModuleResult, ServiceScope, Setting, context::scope_argument};
 
 /// Format of `state.json`. Increase it and add a migration in `migrate` when the format changes.
 ///
@@ -78,139 +77,6 @@ struct Snapshot {
     action: Action,
     started: u64,
     modules: BTreeMap<String, Vec<Change>>,
-}
-
-/// What a path held before a run changed it.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Previous {
-    Missing,
-    File {
-        /// Base64 of the file contents.
-        contents: String,
-        executable: bool,
-    },
-    Link {
-        target: PathBuf,
-    },
-    Directory {
-        entries: Vec<(String, Previous)>,
-    },
-}
-
-impl Previous {
-    pub fn file(contents: &[u8], executable: bool) -> Self {
-        Self::File {
-            contents: STANDARD.encode(contents),
-            executable,
-        }
-    }
-
-    pub fn contents(encoded: &str) -> ModuleResult<Vec<u8>> {
-        Ok(STANDARD.decode(encoded)?)
-    }
-
-    /// Reads a path owned by the current user, following nothing.
-    pub fn capture(path: &Path) -> ModuleResult<Self> {
-        let metadata = match fs::symlink_metadata(path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Self::Missing),
-            Err(error) => return Err(error.into()),
-        };
-        if metadata.file_type().is_symlink() {
-            return Ok(Self::Link {
-                target: fs::read_link(path)?,
-            });
-        }
-        if metadata.is_dir() {
-            let mut entries = Vec::new();
-            for entry in fs::read_dir(path)? {
-                let entry = entry?;
-                let name = entry
-                    .file_name()
-                    .into_string()
-                    .map_err(|name| format!("file name is not UTF-8: {name:?}"))?;
-                entries.push((name, Self::capture(&entry.path())?));
-            }
-            entries.sort_by(|left, right| left.0.cmp(&right.0));
-            return Ok(Self::Directory { entries });
-        }
-        Ok(Self::file(&fs::read(path)?, is_executable(&metadata)))
-    }
-
-    /// Puts a captured path back. The path must not exist.
-    pub fn restore(&self, path: &Path) -> ModuleResult {
-        match self {
-            Self::Missing => {}
-            Self::File {
-                contents,
-                executable,
-            } => {
-                if let Some(parent) = path.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::write(path, Self::contents(contents)?)?;
-                set_executable(path, *executable)?;
-            }
-            Self::Link { target } => {
-                if let Some(parent) = path.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                symlink(target, path)?;
-            }
-            Self::Directory { entries } => {
-                fs::create_dir_all(path)?;
-                for (name, entry) in entries {
-                    entry.restore(&path.join(name))?;
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-#[cfg(unix)]
-fn is_executable(metadata: &fs::Metadata) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    metadata.permissions().mode() & 0o111 != 0
-}
-
-#[cfg(not(unix))]
-fn is_executable(_metadata: &fs::Metadata) -> bool {
-    false
-}
-
-#[cfg(unix)]
-pub(crate) fn set_executable(path: &Path, executable: bool) -> ModuleResult {
-    use std::os::unix::fs::PermissionsExt;
-    if executable {
-        let mut permissions = fs::metadata(path)?.permissions();
-        permissions.set_mode(permissions.mode() | 0o111);
-        fs::set_permissions(path, permissions)?;
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-pub(crate) fn set_executable(_path: &Path, _executable: bool) -> ModuleResult {
-    Ok(())
-}
-
-#[cfg(unix)]
-pub(crate) fn symlink(target: &Path, path: &Path) -> ModuleResult {
-    std::os::unix::fs::symlink(target, path)?;
-    Ok(())
-}
-
-#[cfg(windows)]
-pub(crate) fn symlink(target: &Path, path: &Path) -> ModuleResult {
-    let resolved = path.parent().map(|parent| parent.join(target));
-    if resolved.is_some_and(|resolved| resolved.is_dir()) {
-        std::os::windows::fs::symlink_dir(target, path)?;
-    } else {
-        std::os::windows::fs::symlink_file(target, path)?;
-    }
-    Ok(())
 }
 
 /// One change made by a module, with what is needed to undo it.
@@ -556,7 +422,7 @@ impl Change {
                     crate::support::install_system_file(ctx, path, edited.as_bytes(), "0644")?;
                 }
             }
-            Self::Moved { from, to, replaced } => {
+            Self::Moved { from, to, .. } => {
                 let outcome = questions.confirm(
                     &format!("Move {} back to {}?", to.display(), from.display()),
                     &format!("{} on your desktop", to.display()),
@@ -564,13 +430,10 @@ impl Change {
                 if !matches!(outcome, Outcome::Done) {
                     return Ok(outcome);
                 }
-                crate::shared_desktop::move_back(ctx, from, to, replaced)?;
+                ctx.platform().undo(ctx, self)?;
             }
             Self::WslDistribution { name } => {
-                if !crate::arch_wsl::distributions(ctx)?
-                    .iter()
-                    .any(|registered| registered.eq_ignore_ascii_case(name))
-                {
+                if ctx.platform().already_undone(ctx, self)? {
                     return Ok(Outcome::Done);
                 }
                 let outcome = questions.confirm(
@@ -582,7 +445,7 @@ impl Change {
                 if !matches!(outcome, Outcome::Done) {
                     return Ok(outcome);
                 }
-                ctx.run(cmd!(sh, "wsl.exe --unregister {name}"))?;
+                ctx.platform().undo(ctx, self)?;
             }
             Self::LocalPackage { name } => ctx.packages().uninstall_local(ctx, name)?,
             Self::Declined | Self::Undone { .. } | Self::Removed => {}

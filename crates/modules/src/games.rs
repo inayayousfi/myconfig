@@ -3,15 +3,11 @@
 //! ProtonPlus installs the Proton versions into Steam's `compatibilitytools.d`, where Steam,
 //! Heroic, Lutris and umu look for them. Its `Latest` version keeps one folder name through
 //! its updates, so Lutris and Heroic name it as their default.
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
-
+use inayos_system::proton::{LATEST, STEAM, proton, with_steam_recognized};
 use xshell::cmd;
 
 use crate::{
-    Context, Footprint, Module, ModuleResult, Need, Package, Setting, Update, drivers::multilib,
+    Context, Footprint, Module, ModuleResult, Need, Package, Setting, drivers::multilib,
     support::verify_packages,
 };
 
@@ -28,23 +24,9 @@ const PACKAGES: &[Package] = &[
     Package::Lib32Mangohud,
 ];
 
-const STEAM: &str = ".local/share/Steam";
-/// The files by which ProtonPlus recognizes Steam. Steam downloads them the first time it
-/// starts.
-const STEAM_MARKERS: [&str; 2] = ["steamclient.dll", "steamclient64.dll"];
-/// Proton-GE's newest version, as ProtonPlus names its folder.
-const LATEST: &str = "Proton-GE Latest";
-
 /// Lutris's defaults for the Windows games of every source.
 const LUTRIS_WINE: &str = ".config/lutris/runners/wine.yml";
 const HEROIC_CONFIG: &str = ".config/heroic/config.json";
-
-fn proton(ctx: &Context) -> PathBuf {
-    ctx.home
-        .join(STEAM)
-        .join("compatibilitytools.d")
-        .join(LATEST)
-}
 
 fn heroic(key: &str) -> Setting {
     Setting::JsonKey {
@@ -81,40 +63,6 @@ fn heroic_defaults(ctx: &Context) -> [(Setting, String); 5] {
         ),
         (heroic("defaultSettings.wineVersion"), version.to_string()),
     ]
-}
-
-/// Creates the file `path`, and reports whether it was missing.
-fn create_missing(path: &Path) -> ModuleResult<bool> {
-    match fs::File::create_new(path) {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// Runs `action` while ProtonPlus recognizes Steam, also before Steam's first start: the
-/// marker files that are missing exist, empty, only while it runs.
-fn with_steam_recognized(ctx: &Context, action: impl FnOnce() -> ModuleResult) -> ModuleResult {
-    let steam = ctx.home.join(STEAM);
-    fs::create_dir_all(&steam)?;
-    let mut created = Vec::new();
-    let mut result = Ok(());
-    for marker in STEAM_MARKERS {
-        let path = steam.join(marker);
-        match create_missing(&path) {
-            Ok(true) => created.push(path),
-            Ok(false) => {}
-            Err(error) => {
-                result = Err(error);
-                break;
-            }
-        }
-    }
-    let result = result.and_then(|()| action());
-    for path in created {
-        fs::remove_file(path)?;
-    }
-    result
 }
 
 impl Module for Games {
@@ -181,19 +129,5 @@ impl Module for Games {
 
     fn remove(&self, _ctx: &Context) -> ModuleResult {
         Ok(())
-    }
-
-    fn updates(&self, ctx: &Context) -> ModuleResult<Vec<Update>> {
-        if ctx.find_program("protonplus").is_err() || !proton(ctx).exists() {
-            return Ok(Vec::new());
-        }
-        Ok(vec![Update {
-            name: "Proton",
-            run: |ctx| {
-                with_steam_recognized(ctx, || {
-                    ctx.run_in_terminal(cmd!(ctx.shell, "protonplus update steam-system"))
-                })
-            },
-        }])
     }
 }

@@ -168,7 +168,7 @@ fn string(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use inayos_interface::QUESTION_END;
+    use inayos_system::QUESTION_END;
 
     use super::*;
     use crate::answers::{Answers, Response};

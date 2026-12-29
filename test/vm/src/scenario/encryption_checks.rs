@@ -132,7 +132,7 @@ pub fn recovery_key(text: &str) -> Option<&str> {
     })
 }
 
-/// Whether the output of `inayos-guard status` reports a PCR 7 enrollment: a line that names
+/// Whether the output of `inayos-boot-guard status` reports a PCR 7 enrollment: a line that names
 /// PCR 7, written as "PCR 7" or "PCR7" in any case.
 pub fn mentions_pcr7(status: &str) -> bool {
     status.lines().any(|line| {

@@ -121,10 +121,6 @@ function cco {
     Invoke-WslZshCommand "cco $args"
 }
 
-function claude-config-helper {
-    py -3 (Join-Path $HOME ".local\bin\claude-config-helper") @args
-}
-
 Set-Alias which gcm
 
 # =========================
@@ -777,7 +773,7 @@ function repair-winget {
 # =========================
 
 function update {
-    inayos update @args
+    inayos-windows-update @args
 }
 
 function .. {

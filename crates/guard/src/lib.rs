@@ -12,6 +12,7 @@ pub mod boot_files;
 pub mod checks;
 pub mod encryption;
 pub mod entries;
+pub mod program;
 pub mod screen;
 pub mod snapshots;
 pub mod status;
@@ -36,7 +37,7 @@ const CMDLINE: &str = "/proc/cmdline";
 const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 /// Where `rebind` keeps the recovery key while it binds the volumes: a file in memory,
 /// readable by root alone, removed as soon as the volumes are bound.
-const KEY_FILE: &str = "/run/inayos-guard/recovery-key";
+const KEY_FILE: &str = "/run/inayos-boot-guard/recovery-key";
 
 /// What the person needs to know on a system started from a snapshot.
 const FROM_SNAPSHOT: &str = "this is InayOS from before the last update. Your files are the current ones, but anything installed or changed in the system now is gone at the next restart";
@@ -415,7 +416,7 @@ fn boot_id(system: &dyn System) -> Option<String> {
         .filter(|id| !id.is_empty())
 }
 
-/// Whether `prepare-firmware-update` ran during this boot.
+/// Whether `inayos-before-firmware-update` ran during this boot.
 fn firmware_prepared_this_boot(system: &dyn System) -> bool {
     let Some(now) = boot_id(system) else {
         return false;
@@ -942,7 +943,7 @@ mod tests {
             ]),
         );
         system.respond(
-            "lsinitcpio /run/inayos-guard/initrd.img",
+            "lsinitcpio /run/inayos-boot-guard/initrd.img",
             ok(&listing(true)),
         );
         let build = format!(
@@ -1187,7 +1188,7 @@ mod tests {
             result
                 .failures
                 .iter()
-                .all(|f| f.contains("sudo inayos-guard rebind"))
+                .all(|f| f.contains("sudo inayos-recovery-key"))
         );
         assert_eq!(
             result.tpm[0],
@@ -1213,7 +1214,7 @@ mod tests {
             opens(&system, device, 1, false);
             opens(&system, device, 2, true);
             system.respond(
-                &format!("systemd-cryptenroll --unlock-key-file=/run/inayos-guard/recovery-key --tpm2-device=auto --tpm2-pcrs=7 --wipe-slot=1 {device}"),
+                &format!("systemd-cryptenroll --unlock-key-file=/run/inayos-boot-guard/recovery-key --tpm2-device=auto --tpm2-pcrs=7 --wipe-slot=1 {device}"),
                 ok(""),
             );
         }

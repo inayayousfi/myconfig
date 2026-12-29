@@ -2,83 +2,22 @@
 use std::{
     cell::{Cell, RefCell},
     fs,
-    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
-    sync::mpsc,
     time::Duration,
 };
 
-use inayos_utils::{PackageSpec, PackageSystem, find_program, resolve_package};
+use inayos_system::remove_user_path;
+use inayos_system::{Interaction, RunMode, System};
+use inayos_utils::PackageSpec;
 use package_catalog::Package;
 use serde::{Deserialize, Serialize};
-use xshell::{Cmd, Shell, cmd};
+use xshell::{Shell, cmd};
 
 use crate::{
-    ModuleResult, Setting,
+    ModuleResult, Platform, Setting,
     package_manager::PackageManager,
     state::{Change, Previous, StateStore},
 };
-
-/// A yes or no question that nobody could answer, such as in a script with no terminal.
-#[derive(Debug)]
-pub struct Unanswered {
-    pub question: String,
-}
-
-impl std::fmt::Display for Unanswered {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "no answer to: {}", self.question)
-    }
-}
-
-impl std::error::Error for Unanswered {}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Step {
-    Install,
-    Verify,
-    Remove,
-    Update,
-}
-
-#[derive(Debug)]
-pub enum Event {
-    Started {
-        module: String,
-        step: Step,
-    },
-    Finished {
-        module: String,
-        step: Step,
-        error: Option<String>,
-    },
-    /// The runner did not install the module, because a module it needs is not in place
-    /// or because nobody could answer its question.
-    Skipped {
-        module: String,
-        reason: String,
-    },
-    /// The module verified because the person declined its install, so nothing of it is
-    /// installed.
-    Declined {
-        module: String,
-    },
-}
-
-/// How a run talks to the person: the screen or the plain command line.
-pub trait Interaction {
-    /// One line of command output.
-    fn output(&self, line: &str);
-    /// A message the person should read, such as a step that needs a new login.
-    fn note(&self, message: &str);
-    fn confirm(&self, question: &str) -> Result<bool, Unanswered>;
-    /// Whether `with_terminal` has a terminal to give.
-    fn has_terminal(&self) -> bool;
-    /// Gives the whole terminal to a program, then takes it back.
-    fn with_terminal(&self, command: &mut Command) -> std::io::Result<ExitStatus>;
-    fn event(&self, event: Event);
-}
 
 /// Whether a service starts at boot or login, and whether it runs now.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -94,19 +33,6 @@ pub enum ServiceScope {
     User,
 }
 
-/// Where a run's changes take effect. The interface chooses it; modules never test it,
-/// and the `Context` methods that touch the running system answer for it.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum RunMode {
-    /// On the running system: services start now and the desktop session sees changes.
-    #[default]
-    Live,
-    /// Inside a never-booted system, run by the InayOS installer as the new user. Every
-    /// command gets `SYSTEMD_OFFLINE=1`, services are only enabled, and steps that act on
-    /// the running system wait until the installed system starts.
-    Installer,
-}
-
 /// Whether a step that needs the running system happened now, or waits until the installed
 /// system starts because the run is in installer mode.
 #[must_use]
@@ -116,74 +42,37 @@ pub enum Applied {
     Deferred,
 }
 
-enum Mode {
-    /// Output goes to the person.
-    Stream,
-    /// Standard output is returned; standard error is kept for the error message.
-    Capture,
-    /// Output is discarded.
-    Quiet,
-}
-
-struct Finished {
-    status: ExitStatus,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-}
-
-/// `command` with `SYSTEMD_OFFLINE=1`, which tells systemctl and Axidev that the system
-/// has not booted. sudo resets the environment, so a `sudo` command also asks it to keep
-/// the variable. sudo refuses that request unless the sudoers rule allows every command
-/// or carries the `SETENV` tag.
-fn offline(command: Command) -> Command {
-    let mut command = if Path::new(command.get_program()).file_name() == Some("sudo".as_ref()) {
-        let mut kept = Command::new(command.get_program());
-        kept.arg("--preserve-env=SYSTEMD_OFFLINE")
-            .args(command.get_args());
-        for (key, value) in command.get_envs() {
-            match value {
-                Some(value) => kept.env(key, value),
-                None => kept.env_remove(key),
-            };
-        }
-        if let Some(directory) = command.get_current_dir() {
-            kept.current_dir(directory);
-        }
-        kept
-    } else {
-        command
-    };
-    command.env("SYSTEMD_OFFLINE", "1");
-    command
-}
-
 pub struct Context<'a> {
-    pub package_system: PackageSystem,
-    pub shell: &'a Shell,
-    pub home: &'a Path,
-    io: &'a dyn Interaction,
+    platform: &'static dyn Platform,
+    system: System<'a>,
     state: &'a RefCell<StateStore>,
     module: Cell<&'static str>,
-    run_mode: RunMode,
     retry_waits: &'static [Duration],
+}
+
+/// Running commands and talking to the person need no recorded state, so a module reaches
+/// them through the system that its context works on.
+impl<'a> std::ops::Deref for Context<'a> {
+    type Target = System<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.system
+    }
 }
 
 impl<'a> Context<'a> {
     pub fn new(
-        package_system: PackageSystem,
+        platform: &'static dyn Platform,
         shell: &'a Shell,
         home: &'a Path,
         io: &'a dyn Interaction,
         state: &'a RefCell<StateStore>,
     ) -> Self {
         Self {
-            package_system,
-            shell,
-            home,
-            io,
+            platform,
+            system: System::new(shell, home, io),
             state,
             module: Cell::new(""),
-            run_mode: RunMode::Live,
             retry_waits: &[],
         }
     }
@@ -204,22 +93,16 @@ impl<'a> Context<'a> {
     /// The same context for a run in `mode`.
     #[must_use]
     pub fn with_run_mode(mut self, mode: RunMode) -> Self {
-        self.run_mode = mode;
+        self.system = self.system.with_run_mode(mode);
         self
     }
 
-    fn installer_mode(&self) -> bool {
-        self.run_mode == RunMode::Installer
+    /// The system that this run sets up.
+    pub fn platform(&self) -> &'static dyn Platform {
+        self.platform
     }
 
-    /// Shows a step that installer mode leaves for the installed system's first start.
-    fn deferred(&self, step: &str) {
-        self.io.output(&format!(
-            "Deferred until the installed system starts: {step}"
-        ));
-    }
-
-    pub(crate) fn set_module(&self, module: &'static str) {
+    pub fn set_module(&self, module: &'static str) {
         self.module.set(module);
     }
 
@@ -228,256 +111,13 @@ impl<'a> Context<'a> {
         self.state.borrow().pending(self.module.get())
     }
 
-    pub(crate) fn interaction(&self) -> &dyn Interaction {
-        self.io
-    }
-
-    pub(crate) fn state(&self) -> &RefCell<StateStore> {
+    pub fn state(&self) -> &RefCell<StateStore> {
         self.state
-    }
-
-    // Commands.
-
-    fn execute(&self, cmd: Cmd<'_>, input: Option<&[u8]>, mode: Mode) -> ModuleResult<Finished> {
-        let display = cmd.to_string();
-        self.execute_command(Command::from(cmd), &display, input, mode)
-    }
-
-    fn execute_command(
-        &self,
-        mut command: Command,
-        display: &str,
-        input: Option<&[u8]>,
-        mode: Mode,
-    ) -> ModuleResult<Finished> {
-        if matches!(mode, Mode::Stream) {
-            self.io.output(&format!("$ {display}"));
-        }
-        if self.installer_mode() {
-            command = offline(command);
-        }
-        command.stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        });
-        let piped = |quiet: bool| if quiet { Stdio::null() } else { Stdio::piped() };
-        let quiet = matches!(mode, Mode::Quiet);
-        command.stdout(piped(quiet)).stderr(piped(quiet));
-        let mut child = command
-            .spawn()
-            .map_err(|error| format!("could not start `{display}`: {error}"))?;
-        let (lines, received) = mpsc::channel::<String>();
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        let stream = matches!(mode, Mode::Stream);
-        std::thread::scope(|scope| -> ModuleResult {
-            let writer = match (input, child.stdin.take()) {
-                (Some(input), Some(mut pipe)) => Some(scope.spawn(move || {
-                    pipe.write_all(input)?;
-                    pipe.flush()
-                })),
-                _ => None,
-            };
-            let out_reader = child.stdout.take().map(|pipe| {
-                let lines = lines.clone();
-                scope.spawn(move || forward(pipe, stream.then_some(lines)))
-            });
-            let err_reader = child.stderr.take().map(|pipe| {
-                let lines = lines.clone();
-                scope.spawn(move || forward(pipe, stream.then_some(lines)))
-            });
-            drop(lines);
-            for line in received {
-                self.io.output(&line);
-            }
-            if let Some(reader) = out_reader {
-                stdout = reader.join().map_err(|_| "output reader panicked")??;
-            }
-            if let Some(reader) = err_reader {
-                stderr = reader.join().map_err(|_| "output reader panicked")??;
-            }
-            if let Some(writer) = writer {
-                writer.join().map_err(|_| "input writer panicked")??;
-            }
-            Ok(())
-        })?;
-        let status = child.wait()?;
-        Ok(Finished {
-            status,
-            stdout,
-            stderr,
-        })
-    }
-
-    fn checked(&self, cmd: Cmd<'_>, input: Option<&[u8]>, mode: Mode) -> ModuleResult<Vec<u8>> {
-        let display = cmd.to_string();
-        self.checked_command(Command::from(cmd), &display, input, mode)
-    }
-
-    fn checked_command(
-        &self,
-        command: Command,
-        display: &str,
-        input: Option<&[u8]>,
-        mode: Mode,
-    ) -> ModuleResult<Vec<u8>> {
-        let finished = self.execute_command(command, display, input, mode)?;
-        if !finished.status.success() {
-            let detail = String::from_utf8_lossy(&finished.stderr);
-            let detail = detail.trim();
-            return Err(if detail.is_empty() {
-                format!("`{display}` failed: {}", finished.status)
-            } else {
-                format!("`{display}` failed: {}: {detail}", finished.status)
-            }
-            .into());
-        }
-        Ok(finished.stdout)
-    }
-
-    /// Runs a command and shows its output.
-    pub fn run(&self, cmd: Cmd<'_>) -> ModuleResult {
-        self.checked(cmd, None, Mode::Stream).map(drop)
-    }
-
-    pub fn run_with_input(&self, cmd: Cmd<'_>, input: &[u8]) -> ModuleResult {
-        self.checked(cmd, Some(input), Mode::Stream).map(drop)
-    }
-
-    /// Runs a command and returns its standard output without the final line break.
-    pub fn read(&self, cmd: Cmd<'_>) -> ModuleResult<String> {
-        Ok(text(self.checked(cmd, None, Mode::Capture)?))
-    }
-
-    pub fn read_with_input(&self, cmd: Cmd<'_>, input: &[u8]) -> ModuleResult<String> {
-        Ok(text(self.checked(cmd, Some(input), Mode::Capture)?))
-    }
-
-    pub fn read_bytes(&self, cmd: Cmd<'_>) -> ModuleResult<Vec<u8>> {
-        self.checked(cmd, None, Mode::Capture)
-    }
-
-    /// Runs a command and returns its standard output whether or not it succeeded.
-    pub fn read_bytes_unchecked(&self, cmd: Cmd<'_>) -> ModuleResult<Vec<u8>> {
-        Ok(self.execute(cmd, None, Mode::Capture)?.stdout)
-    }
-
-    /// Runs a command and returns whether it succeeded, with its standard output.
-    pub fn read_unchecked(&self, cmd: Cmd<'_>) -> ModuleResult<(bool, String)> {
-        let finished = self.execute(cmd, None, Mode::Capture)?;
-        Ok((finished.status.success(), text(finished.stdout)))
-    }
-
-    /// Runs a command, shows its output, and returns its exit code instead of failing.
-    pub fn run_status(&self, cmd: Cmd<'_>) -> ModuleResult<Option<i32>> {
-        Ok(self.execute(cmd, None, Mode::Stream)?.status.code())
-    }
-
-    /// Runs a command without showing its output and returns whether it succeeded.
-    pub fn succeeds(&self, cmd: Cmd<'_>) -> ModuleResult<bool> {
-        Ok(self.execute(cmd, None, Mode::Quiet)?.status.success())
-    }
-
-    /// Runs a command that saves through the user's D-Bus session, such as `gsettings set`,
-    /// which saves nothing and still succeeds without one. Installer mode has no session
-    /// bus, so the command runs under its own `dbus-run-session`, with the user's
-    /// configuration folder.
-    pub fn run_with_session_bus(&self, cmd: Cmd<'_>) -> ModuleResult {
-        let display = cmd.to_string();
-        let command = Command::from(cmd);
-        if !self.installer_mode() {
-            return self
-                .checked_command(command, &display, None, Mode::Stream)
-                .map(drop);
-        }
-        let mut wrapped = Command::new("dbus-run-session");
-        wrapped
-            .arg("--")
-            .arg(command.get_program())
-            .args(command.get_args());
-        for (key, value) in command.get_envs() {
-            match value {
-                Some(value) => wrapped.env(key, value),
-                None => wrapped.env_remove(key),
-            };
-        }
-        if let Some(directory) = command.get_current_dir() {
-            wrapped.current_dir(directory);
-        }
-        wrapped.env("XDG_CONFIG_HOME", crate::support::config_home(self));
-        self.checked_command(
-            wrapped,
-            &format!("dbus-run-session -- {display}"),
-            None,
-            Mode::Stream,
-        )
-        .map(drop)
-    }
-
-    /// Runs a program that talks to the terminal directly.
-    pub fn with_terminal(&self, command: Command) -> ModuleResult {
-        let display = format!("{command:?}");
-        self.give_terminal(command, &display)
-    }
-
-    /// Runs a command that shows its own progress in the terminal, such as a system update.
-    pub fn run_in_terminal(&self, cmd: Cmd<'_>) -> ModuleResult {
-        let display = format!("`{cmd}`");
-        self.give_terminal(Command::from(cmd), &display)
-    }
-
-    /// Runs a command as `run_in_terminal` does, and returns its exit code instead of
-    /// failing.
-    pub fn status_in_terminal(&self, cmd: Cmd<'_>) -> ModuleResult<Option<i32>> {
-        let display = format!("`{cmd}`");
-        Ok(self.terminal_status(Command::from(cmd), &display)?.code())
-    }
-
-    fn terminal_status(&self, mut command: Command, display: &str) -> ModuleResult<ExitStatus> {
-        if self.installer_mode() {
-            command = offline(command);
-        }
-        Ok(self
-            .io
-            .with_terminal(&mut command)
-            .map_err(|error| format!("could not start {display}: {error}"))?)
-    }
-
-    fn give_terminal(&self, command: Command, display: &str) -> ModuleResult {
-        let status = self.terminal_status(command, display)?;
-        if !status.success() {
-            return Err(format!("{display} failed: {status}").into());
-        }
-        Ok(())
-    }
-
-    // Interaction.
-
-    pub fn has_terminal(&self) -> bool {
-        self.io.has_terminal()
-    }
-
-    /// Asks a question that the module needs answered. When nobody can answer, it returns
-    /// `Unanswered`, and the runner skips the module if its install returns that error
-    /// unchanged.
-    pub fn confirm(&self, question: &str) -> Result<bool, Unanswered> {
-        self.io.confirm(question)
-    }
-
-    /// Asks an optional question after the install itself. Nobody answering counts as a
-    /// no, and the runner does not skip the module for it.
-    pub fn confirm_optional(&self, question: &str) -> bool {
-        self.io.confirm(question).unwrap_or(false)
-    }
-
-    pub fn note(&self, message: &str) {
-        self.io.note(message);
     }
 
     // Recorded changes.
 
-    pub(crate) fn record(&self, change: Change) -> ModuleResult {
+    pub fn record(&self, change: Change) -> ModuleResult {
         let mut state = self.state.borrow_mut();
         if state.recorded_in_run(self.module.get(), &change) {
             return Ok(());
@@ -485,16 +125,17 @@ impl<'a> Context<'a> {
         state.record(self.module.get(), change)
     }
 
-    pub(crate) fn specs(&self, packages: &[Package]) -> ModuleResult<Vec<(Package, PackageSpec)>> {
+    pub fn specs(&self, packages: &[Package]) -> ModuleResult<Vec<(Package, PackageSpec)>> {
         packages
             .iter()
             .map(|package| {
-                resolve_package(*package, self.package_system)
+                self.platform
+                    .package(*package)
                     .map(|spec| (*package, spec))
                     .ok_or_else(|| {
                         format!(
-                            "no package mapping for {package:?} on {:?}",
-                            self.package_system
+                            "no package mapping for {package:?} on {}",
+                            self.platform.name()
                         )
                         .into()
                     })
@@ -503,13 +144,13 @@ impl<'a> Context<'a> {
     }
 
     /// How this run's package system names `package`.
-    pub(crate) fn spec(&self, package: Package) -> ModuleResult<PackageSpec> {
+    pub fn spec(&self, package: Package) -> ModuleResult<PackageSpec> {
         Ok(self.specs(&[package])?[0].1)
     }
 
     /// The package system this run installs with.
-    pub(crate) fn packages(&self) -> &'static dyn PackageManager {
-        crate::package_manager::for_system(self.package_system)
+    pub fn packages(&self) -> &'static dyn PackageManager {
+        self.platform.packages()
     }
 
     /// Installs the missing packages and records each one before installing it, so
@@ -910,7 +551,7 @@ impl<'a> Context<'a> {
     }
 
     /// Whether this module recorded creating `path` in a run that was not removed yet.
-    pub(crate) fn was_created(&self, path: &Path) -> bool {
+    pub fn was_created(&self, path: &Path) -> bool {
         self.state
             .borrow()
             .pending(self.module.get())
@@ -1223,10 +864,6 @@ impl<'a> Context<'a> {
     pub fn deploy_config(&self, package: &str) -> ModuleResult {
         crate::deploy::stow_package(self, package)
     }
-
-    pub fn find_program(&self, name: &str) -> ModuleResult<PathBuf> {
-        Ok(find_program(self.shell, name)?)
-    }
 }
 
 pub(crate) fn scope_argument(scope: ServiceScope) -> Vec<&'static str> {
@@ -1234,52 +871,6 @@ pub(crate) fn scope_argument(scope: ServiceScope) -> Vec<&'static str> {
         ServiceScope::System => Vec::new(),
         ServiceScope::User => vec!["--user"],
     }
-}
-
-pub(crate) fn remove_user_path(path: &Path) -> ModuleResult {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(path)?,
-        Ok(_) => fs::remove_file(path)?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
-    Ok(())
-}
-
-pub(crate) fn temporary_path(purpose: &str) -> PathBuf {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
-    std::env::temp_dir().join(format!("inayos-{purpose}-{}-{nanos}", std::process::id()))
-}
-
-/// Reads a pipe to the end, sending each line on when the output is streamed.
-fn forward(pipe: impl Read, lines: Option<mpsc::Sender<String>>) -> std::io::Result<Vec<u8>> {
-    let mut reader = BufReader::new(pipe);
-    let mut collected = Vec::new();
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        if reader.read_until(b'\n', &mut line)? == 0 {
-            break;
-        }
-        match &lines {
-            Some(lines) => {
-                let text = String::from_utf8_lossy(&line);
-                let _ = lines.send(text.trim_end_matches(['\n', '\r']).to_owned());
-            }
-            None => collected.extend_from_slice(&line),
-        }
-    }
-    Ok(collected)
-}
-
-fn text(bytes: Vec<u8>) -> String {
-    let mut text = String::from_utf8_lossy(&bytes).into_owned();
-    while text.ends_with(['\n', '\r']) {
-        text.pop();
-    }
-    text
 }
 
 /// The pacman package `name`, which a module found at run time outside the package

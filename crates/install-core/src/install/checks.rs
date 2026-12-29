@@ -184,7 +184,7 @@ pub(crate) struct ModulePlan {
     /// hard-need. Without one of them the system cannot be trusted to start or be used, so
     /// a failure stops the install.
     pub vital: Vec<String>,
-    /// The other kept modules. A failure leaves a working system, on which `inayos install`
+    /// The other kept modules. A failure leaves a working system, on which `inayos-setup install`
     /// can try them again.
     pub comfort: Vec<String>,
 }

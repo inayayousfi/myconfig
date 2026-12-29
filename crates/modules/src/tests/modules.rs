@@ -2975,12 +2975,12 @@ impl Module for PackageStep {
 }
 
 #[test]
-fn a_failed_package_refresh_skips_only_the_modules_that_change_packages() {
-    let sandbox = Sandbox::new("failed-refresh");
+fn a_failed_first_update_skips_only_the_modules_that_change_packages() {
+    let sandbox = Sandbox::new("failed-first-update");
     sandbox.fake(
         "pacman",
         r#"printf 'pacman %s\n' "$*" >> "$INAYOS_TEST_LOG"
-[ "$1" = -Syu ] && exit 1
+case "$1" in -Si|-Syu) exit 1 ;; esac
 exit 0"#,
     );
     let modules: [&dyn Module; 2] = [&PackageStep, &Step("config", true, &[])];
@@ -4854,9 +4854,8 @@ fn the_inayos_repository_joins_pacman_with_its_key_and_leaves_with_it() {
         "{repository}"
     );
     assert!(sandbox.root.join("keys/ABCD1234").exists());
-    // Both packages were there, so only the run's own refresh read the databases, and
-    // nothing was installed.
-    assert_eq!(program_calls(&sandbox, "pacman -Syu"), 1);
+    // Both packages were there, so nothing was read, updated or installed.
+    assert_eq!(program_calls(&sandbox, "pacman -Sy"), 0);
     assert_eq!(program_calls(&sandbox, "pacman -S "), 0);
     let results = sandbox.with_mode(&io, RunMode::Installer, |ctx| runner::verify(ctx, &modules));
     assert!(results[0].1.is_ok(), "{:?}", results[0].1);
@@ -5590,6 +5589,49 @@ case "$1" in
     -Rs) shift; for name in "$@"; do case "$name" in -*) ;; *) rm -f "$root/installed/$name" ;; esac; done ;;
 esac"#,
     );
+}
+
+#[test]
+fn reading_an_added_repository_leaves_the_other_lists_alone() {
+    let sandbox = Sandbox::new("one-list");
+    sandbox.fake(
+        "pacman-conf",
+        r#"printf '[options]\nArchitecture = x86_64\n[core]\nUsage = All\n[inayos]\nUsage = All\n'"#,
+    );
+    sandbox.fake(
+        "pacman",
+        r#"printf 'pacman %s\n' "$*" >> "$INAYOS_TEST_LOG"
+for config; do :; done
+grep '^\[' "$config" > "$INAYOS_TEST_ROOT/read-sections""#,
+    );
+    sandbox.with(&Answers::new(None), |ctx| {
+        crate::package_manager::read_repository(ctx, "inayos").unwrap();
+    });
+    assert_eq!(
+        fs::read_to_string(sandbox.root.join("read-sections")).unwrap(),
+        "[options]\n[inayos]\n"
+    );
+    assert_eq!(program_calls(&sandbox, "pacman -Sy "), 1);
+    assert_eq!(program_calls(&sandbox, "pacman "), 1);
+}
+
+#[test]
+fn a_package_that_the_mirrors_no_longer_hold_names_the_update_as_the_fix() {
+    let sandbox = Sandbox::new("old-lists");
+    sandbox.fake(
+        "pacman",
+        r#"printf 'pacman %s\n' "$*" >> "$INAYOS_TEST_LOG"
+case "$1" in -Q|-S) exit 1 ;; esac"#,
+    );
+    let modules: [&dyn Module; 1] = [&PackageStep];
+    let io = Answers::new(None);
+    let report = incomplete(sandbox.with(&io, |ctx| runner::install(ctx, &modules, &modules)));
+    assert!(
+        report.failed[0].error.contains("inayos update"),
+        "{}",
+        report.failed[0].error
+    );
+    assert_eq!(program_calls(&sandbox, "pacman -Sy"), 0);
 }
 
 #[test]

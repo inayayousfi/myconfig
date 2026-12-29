@@ -192,7 +192,7 @@ pub trait Module: Sync {
     }
 
     /// Whether install installs or removes packages. The runner skips such a module when
-    /// the package database refresh failed.
+    /// preparing the package system failed.
     fn changes_packages(&self, ctx: &Context) -> bool {
         !self.footprint(ctx).packages.is_empty()
     }

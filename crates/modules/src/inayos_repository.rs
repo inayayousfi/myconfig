@@ -14,6 +14,7 @@ use xshell::cmd;
 
 use crate::{
     Context, Footprint, Module, ModuleResult, Need, Package,
+    package_manager::read_repository,
     support::{edit_system_file, read_system_file, verify_packages, with_temporary_directory},
 };
 
@@ -237,8 +238,7 @@ impl Module for InayosRepository {
             return Err(format!("{PACMAN_CONF} is missing").into());
         }
         if missing {
-            // pacman knows the packages of a repository only once it read its database.
-            manager.refresh(ctx)?;
+            read_repository(ctx, "inayos")?;
         }
         ctx.install_packages(PACKAGES)?;
         let keys = installed_keys(ctx)?;

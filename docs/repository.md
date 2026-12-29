@@ -67,12 +67,12 @@ That copy is not signed, and only the install's own pacman configuration trusts 
 1. When `inayos-keyring` is not installed, the module adds the key that the `inayos` binary carries, from the committed `packaging/inayos-keyring`, with `pacman-key --add` and signs it locally with `pacman-key --lsign-key`, so pacman accepts the keyring package. It records an undo that deletes those keys first. A binary built with the placeholder fails here, before any change.
 2. It writes `/etc/pacman.d/inayos.conf`, a recorded write, with the `[inayos]` section, `SigLevel = Required` for the database and the packages, and the GitHub `Server`. It writes the section only when the releases are signed with the key that pacman trusts here: the binary carries a real key, not the placeholder, and the installed `inayos-trusted`, when there is one, names that same key. The latest release must also hold `inayos.db`, which `curl` checks. Otherwise the file holds comments only and the module prints why. pacman stops `pacman -Syu` when one sync database cannot be fetched or checked, so a section that the releases cannot serve would stop Arch updates too. A system installed from a VM test build trusts a test key, so its file is the comment-only one. When a package is missing and the repository stays off, the module fails before this step.
 3. It adds `Include = /etc/pacman.d/inayos.conf` at the end of `/etc/pacman.conf`, after the Arch repositories, so a name that Arch also uses comes from Arch. pacman has no folder of configuration files, so this is a recorded write of the whole file, which remove puts back.
-4. When a package is missing, it runs `pacman -Syu`, so pacman reads the new database, and installs `inayos-keyring` and `inayos`.
+4. When a package is missing, it makes pacman read the new database, and only that one, and installs `inayos-keyring` and `inayos`.
 5. When pacman's keyring lacks a fingerprint of `/usr/share/pacman/keyrings/inayos-trusted`, it records the undo that deletes those keys and runs `pacman-key --populate inayos`.
 
 In the system that the installer builds, both packages and the key are already in place, so the module writes the two configuration files only. A later `inayos install` writes the `[inayos]` section once the binary and the installed keyring carry the release key.
 
-A failed `pacman -Syu` in step 4 leaves the repository configured. Every later pacman refresh then fails on the `inayos` database until it can be read, or until `inayos remove inayos-repository` puts `pacman.conf` back.
+A failed read in step 4 leaves the repository configured. Every later `pacman -Syu` then fails on the `inayos` database until it can be read, or until `inayos remove inayos-repository` puts `pacman.conf` back.
 
 ### Verify
 

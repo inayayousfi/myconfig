@@ -22,7 +22,7 @@ fn autoremovable(ctx: &Context) -> ModuleResult<BTreeSet<String>> {
 }
 
 impl PackageManager for Apt {
-    fn refresh(&self, ctx: &Context) -> ModuleResult {
+    fn prepare(&self, ctx: &Context) -> ModuleResult {
         ctx.run(cmd!(ctx.shell, "sudo apt-get update"))
     }
 

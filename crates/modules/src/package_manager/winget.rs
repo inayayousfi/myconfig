@@ -133,7 +133,7 @@ fn with_missing_folders(current: &str, stored: &str) -> String {
 impl PackageManager for Winget {
     /// Winget reads its sources on each command. An earlier run in the same terminal may
     /// have installed programs that this process does not find yet.
-    fn refresh(&self, ctx: &Context) -> ModuleResult {
+    fn prepare(&self, ctx: &Context) -> ModuleResult {
         find_new_programs(ctx)
     }
 

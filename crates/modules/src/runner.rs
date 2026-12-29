@@ -83,7 +83,7 @@ pub enum SkipReason {
     Needs(Vec<(&'static str, Unmet)>),
     /// The module's install asked this question and nobody could answer it.
     Unanswered(String),
-    /// The module changes packages, and the package database refresh failed with this error.
+    /// The module changes packages, and preparing the package system failed with this error.
     PackageDatabase(String),
 }
 
@@ -104,7 +104,7 @@ impl std::fmt::Display for Skipped {
             SkipReason::PackageDatabase(error) => {
                 return write!(
                     f,
-                    "{} changes packages, and the package database refresh failed: {error}",
+                    "{} changes packages, and preparing the package system failed: {error}",
                     self.module
                 );
             }
@@ -218,10 +218,10 @@ pub fn install(
         .begin(Action::Install)
         .map_err(InstallError::NotStarted)?;
     // Installing packages right after a failed `pacman -Syu` would leave a partly upgraded
-    // system, so only the modules that leave packages alone run after a failed refresh.
-    let refresh_error = ctx
+    // system, so only the modules that leave packages alone run after a failed preparation.
+    let prepare_error = ctx
         .packages()
-        .refresh(ctx)
+        .prepare(ctx)
         .err()
         .map(|error| error.to_string());
     let mut reached: HashMap<&'static str, Reached> = HashMap::new();
@@ -245,7 +245,7 @@ pub fn install(
             skip(&mut reached, SkipReason::Needs(unmet));
             continue;
         }
-        if let Some(error) = &refresh_error
+        if let Some(error) = &prepare_error
             && module.changes_packages(ctx)
         {
             skip(&mut reached, SkipReason::PackageDatabase(error.clone()));

@@ -17,6 +17,7 @@ use crate::{
     Context, Footprint, Kernel, Module, ModuleResult, Need, ServiceScope, Setting,
     context::named_spec,
     kernel::{NVIDIA_DRIVER, REPOSITORY_NAME, is_signed},
+    package_manager::read_repository,
     support::read_system_file,
 };
 
@@ -386,8 +387,7 @@ impl Module for Drivers {
         show(ctx, &plan);
         if multilib().read(ctx)?.is_none() {
             ctx.add(multilib())?;
-            // pacman knows the packages of a repository only once it read its database.
-            ctx.packages().refresh(ctx)?;
+            read_repository(ctx, "multilib")?;
         }
         let signed_kernel = is_signed(ctx)?;
         let (signed_driver, others): (Vec<String>, Vec<String>) = plan

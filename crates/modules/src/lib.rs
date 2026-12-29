@@ -35,6 +35,7 @@ mod boot_loader;
 mod boot_rescue;
 mod bootvine;
 mod cli;
+mod cursor;
 mod docker;
 mod drivers;
 mod encryption;
@@ -99,6 +100,7 @@ pub use boot_loader::BootLoader;
 pub use boot_rescue::BootRescue;
 pub use bootvine::Bootvine;
 pub use cli::Cli;
+pub use cursor::Cursor;
 pub use docker::Docker;
 pub use drivers::Drivers;
 pub use encryption::Encryption;
@@ -197,7 +199,7 @@ pub trait Module: Sync {
     }
 
     /// Whether install installs or removes packages. The runner skips such a module when
-    /// the package database refresh failed.
+    /// preparing the package system failed.
     fn changes_packages(&self, ctx: &Context) -> bool {
         !self.footprint(ctx).packages.is_empty()
     }

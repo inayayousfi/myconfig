@@ -1037,27 +1037,27 @@ fn the_gtk_cursor_size_changes_without_touching_other_settings() {
     for file in files {
         let path = sandbox.home.join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, "gtk-cursor-theme-size=24\nother-setting=preserved\n").unwrap();
+        fs::write(path, "gtk-cursor-theme-size=32\nother-setting=preserved\n").unwrap();
     }
     let xsettings = sandbox.home.join(".config/xsettingsd/xsettingsd.conf");
     fs::create_dir_all(xsettings.parent().unwrap()).unwrap();
-    fs::write(&xsettings, "Gtk/CursorThemeSize 24\nOther/Setting 1\n").unwrap();
+    fs::write(&xsettings, "Gtk/CursorThemeSize 32\nOther/Setting 1\n").unwrap();
     sandbox.with(&Answers::new(None), |ctx| {
         ctx.state()
             .borrow_mut()
             .begin(crate::state::Action::Install)
             .unwrap();
-        crate::kde_plasma::set_gtk_cursor_size(ctx).unwrap();
+        crate::cursor::set_gtk_cursor_size(ctx).unwrap();
     });
     for file in files {
         assert_eq!(
             fs::read_to_string(sandbox.home.join(file)).unwrap(),
-            "gtk-cursor-theme-size=32\nother-setting=preserved\n"
+            "gtk-cursor-theme-size=24\nother-setting=preserved\n"
         );
     }
     assert_eq!(
         fs::read_to_string(xsettings).unwrap(),
-        "Gtk/CursorThemeSize 32\nOther/Setting 1\n"
+        "Gtk/CursorThemeSize 24\nOther/Setting 1\n"
     );
 }
 
@@ -1084,7 +1084,6 @@ fn kde_keys_in_this_module_are_the_approved_values() {
         ("kwinrc/EdgeBarrier/EdgeBarrier", "0"),
         ("kwinrc/Effect-overview/BorderActivate", "9"),
         ("kwinrc/Windows/PerOutputVirtualDesktops", "true"),
-        ("kcminputrc/Mouse/cursorSize", "32"),
         (
             "kdeglobals/General/font",
             "IBM Plex Sans,12,-1,5,50,0,0,0,0,0",
@@ -1252,9 +1251,9 @@ printf 'qdbus6 %s\n' "$*" >> "$INAYOS_TEST_LOG""#,
 
 #[test]
 fn a_cursor_theme_that_plasma_keeps_only_in_its_defaults_still_verifies() {
-    let sandbox = Sandbox::new("kde-plasma-cursor-defaults");
+    let sandbox = Sandbox::new("cursor-defaults");
     plasma(&sandbox);
-    let modules: [&dyn Module; 1] = [&crate::KdePlasma];
+    let modules: [&dyn Module; 1] = [&crate::Cursor];
     let io = Answers::new(None);
     sandbox
         .with(&io, |ctx| runner::install(ctx, &modules, &modules))
@@ -1264,11 +1263,82 @@ fn a_cursor_theme_that_plasma_keeps_only_in_its_defaults_still_verifies() {
     fs::remove_file(sandbox.root.join("kde/kcminputrc/Mouse/cursorTheme")).unwrap();
     let defaults = sandbox.root.join("kde/kdedefaults/kcminputrc/Mouse");
     fs::create_dir_all(&defaults).unwrap();
-    fs::write(defaults.join("cursorTheme"), "MacTahoe-cursors").unwrap();
+    fs::write(defaults.join("cursorTheme"), "Bibata-Modern-Classic").unwrap();
     let results = sandbox.with(&io, |ctx| runner::verify(ctx, &modules));
     for (name, result) in results {
         assert!(result.is_ok(), "{name}: {result:?}");
     }
+}
+
+#[test]
+fn the_cursor_is_bibata_in_plasma_and_gtk_and_remove_puts_the_earlier_one_back() {
+    let sandbox = Sandbox::new("cursor");
+    plasma(&sandbox);
+    let mouse = sandbox.root.join("kde/kcminputrc/Mouse");
+    fs::create_dir_all(&mouse).unwrap();
+    fs::write(mouse.join("cursorTheme"), "breeze_cursors").unwrap();
+    // GSettings keeps only the values the user set in dconf, and `get` would show the
+    // schema default for the others.
+    sandbox.fake(
+        "gsettings",
+        r#"printf 'gsettings %s\n' "$*" >> "$INAYOS_TEST_LOG"
+store="$INAYOS_TEST_ROOT/dconf"
+case "$1" in
+    list-keys) printf 'cursor-size\n' ;;
+    list-schemas) printf 'org.gnome.desktop.interface /org/gnome/desktop/interface/\n' ;;
+    set) mkdir -p "$store" && printf '%s' "$4" > "$store/$3" ;;
+    reset) rm -f "$store/$3" ;;
+esac"#,
+    );
+    sandbox.fake(
+        "dconf",
+        r#"[ "$1" = read ] && cat "$INAYOS_TEST_ROOT/dconf/${2##*/}" 2>/dev/null; exit 0"#,
+    );
+    let io = Answers::new(None);
+    let modules: [&dyn Module; 1] = [&crate::Cursor];
+    for _ in 0..2 {
+        sandbox
+            .with(&io, |ctx| runner::install(ctx, &modules, &modules))
+            .unwrap();
+    }
+    assert!(sandbox.installed("bibata-cursor-theme-bin"));
+    assert!(sandbox.calls("plasma-apply-cursortheme --size 24 Bibata-Modern-Classic") > 0);
+    assert_eq!(
+        kde(&sandbox, "kcminputrc/Mouse/cursorSize").as_deref(),
+        Some("24")
+    );
+    assert_eq!(
+        fs::read_to_string(sandbox.root.join("dconf/cursor-size")).ok(),
+        Some("24".to_owned())
+    );
+
+    sandbox
+        .with(&io, |ctx| runner::remove(ctx, &modules, &modules, false))
+        .unwrap();
+    assert!(!sandbox.installed("bibata-cursor-theme-bin"));
+    assert!(
+        !sandbox.root.join("dconf/cursor-size").exists(),
+        "remove stored the schema default instead of resetting the key"
+    );
+}
+
+#[test]
+fn the_global_theme_leaves_the_cursor_to_the_cursor_module() {
+    use typed_fs_rs::EmbeddedDirectory;
+
+    let defaults = embedded_dotfiles::PLASMA
+        .files()
+        .into_iter()
+        .find(|file| {
+            file.path_from_root
+                .ends_with("look-and-feel/inayos.desktop/contents/defaults")
+        })
+        .unwrap();
+    assert!(
+        !std::str::from_utf8(defaults.content)
+            .unwrap()
+            .contains("cursorTheme")
+    );
 }
 
 #[test]
@@ -1333,23 +1403,6 @@ printf '[Theme]\nname=default\n' > "$XDG_CONFIG_HOME/plasmarc"
 mkdir -p "$INAYOS_TEST_ROOT/kde/plasmarc/Theme"
 printf 'default' > "$INAYOS_TEST_ROOT/kde/plasmarc/Theme/name""#,
     );
-    // GSettings keeps only the values the user set in dconf, and `get` would show the
-    // schema default for the others.
-    sandbox.fake(
-        "gsettings",
-        r#"printf 'gsettings %s\n' "$*" >> "$INAYOS_TEST_LOG"
-store="$INAYOS_TEST_ROOT/dconf"
-case "$1" in
-    list-keys) printf 'cursor-size\n' ;;
-    list-schemas) printf 'org.gnome.desktop.interface /org/gnome/desktop/interface/\n' ;;
-    set) mkdir -p "$store" && printf '%s' "$4" > "$store/$3" ;;
-    reset) rm -f "$store/$3" ;;
-esac"#,
-    );
-    sandbox.fake(
-        "dconf",
-        r#"[ "$1" = read ] && cat "$INAYOS_TEST_ROOT/dconf/${2##*/}" 2>/dev/null; exit 0"#,
-    );
     let io = Answers::new(None);
     for _ in 0..2 {
         sandbox
@@ -1367,10 +1420,6 @@ esac"#,
     let mut themed = fs::read_to_string(config.join("kdeglobals")).unwrap();
     themed.push_str(later);
     fs::write(config.join("kdeglobals"), &themed).unwrap();
-    assert_eq!(
-        fs::read_to_string(sandbox.root.join("dconf/cursor-size")).ok(),
-        Some("32".to_owned())
-    );
     for package in ["otf-ibm-plex", "ttf-ibmplex-mono-nerd", "libinput"] {
         assert!(sandbox.installed(package), "{package} was not installed");
     }
@@ -1406,15 +1455,6 @@ esac"#,
     )
     .unwrap();
     assert!(lock_video.contains("/.local/share/wallpapers/inayos/lofi-pink-town.mp4"));
-    assert!(sandbox.calls("plasma-apply-cursortheme --size 32 MacTahoe-cursors") > 0);
-    let cursor_theme = sandbox.root.join("system/usr/share/icons/MacTahoe-cursors");
-    // The archive keeps the links between cursor names.
-    assert!(
-        fs::symlink_metadata(cursor_theme.join("cursors/arrow"))
-            .unwrap()
-            .file_type()
-            .is_symlink()
-    );
     for key in ["AccentColor", "LastUsedCustomAccentColor"] {
         assert_eq!(
             kde(&sandbox, &format!("kdeglobals/General/{key}")).as_deref(),
@@ -1512,10 +1552,6 @@ exec systemctl-units "$@""#,
             .unwrap()
             .contains(later)
     );
-    assert!(
-        !sandbox.root.join("dconf/cursor-size").exists(),
-        "remove stored the schema default instead of resetting the key"
-    );
     assert!(!enabled(
         &sandbox,
         ServiceScope::User,
@@ -1528,7 +1564,6 @@ exec systemctl-units "$@""#,
         )
         .is_none()
     );
-    assert!(!cursor_theme.exists(), "remove left the cursor theme");
 }
 
 /// Records the KDE Plasma panels, then rewrites the panel file as the layout script does.
@@ -2943,12 +2978,12 @@ impl Module for PackageStep {
 }
 
 #[test]
-fn a_failed_package_refresh_skips_only_the_modules_that_change_packages() {
-    let sandbox = Sandbox::new("failed-refresh");
+fn a_failed_first_update_skips_only_the_modules_that_change_packages() {
+    let sandbox = Sandbox::new("failed-first-update");
     sandbox.fake(
         "pacman",
         r#"printf 'pacman %s\n' "$*" >> "$INAYOS_TEST_LOG"
-[ "$1" = -Syu ] && exit 1
+case "$1" in -Si|-Syu) exit 1 ;; esac
 exit 0"#,
     );
     let modules: [&dyn Module; 2] = [&PackageStep, &Step("config", true, &[])];
@@ -3843,6 +3878,7 @@ fn installer_profile() -> Vec<&'static dyn Module> {
             start_at_login: false,
         },
         &crate::KdePlasma,
+        &crate::Cursor,
         &crate::Printing,
         &KanataKde,
         &Handy,
@@ -4011,14 +4047,14 @@ fn installer_mode_enables_the_profile_without_touching_a_running_system() {
     // the user's configuration folder.
     assert_eq!(
         sandbox.calls(&format!(
-            "dbus-run-session config={}\ngsettings set org.gnome.desktop.interface cursor-size 32",
+            "dbus-run-session config={}\ngsettings set org.gnome.desktop.interface cursor-size 24",
             sandbox.home.join(".config").display()
         )),
         1
     );
     assert_eq!(
         fs::read_to_string(sandbox.root.join("dconf/cursor-size")).ok(),
-        Some("32".to_owned())
+        Some("24".to_owned())
     );
     assert_eq!(
         sandbox.calls(&format!(
@@ -4982,9 +5018,8 @@ fn the_inayos_repository_joins_pacman_with_its_key_and_leaves_with_it() {
         "{repository}"
     );
     assert!(sandbox.root.join("keys/ABCD1234").exists());
-    // Both packages were there, so only the run's own refresh read the databases, and
-    // nothing was installed.
-    assert_eq!(program_calls(&sandbox, "pacman -Syu"), 1);
+    // Both packages were there, so nothing was read, updated or installed.
+    assert_eq!(program_calls(&sandbox, "pacman -Sy"), 0);
     assert_eq!(program_calls(&sandbox, "pacman -S "), 0);
     let results = sandbox.with_mode(&io, RunMode::Installer, |ctx| runner::verify(ctx, &modules));
     assert!(results[0].1.is_ok(), "{:?}", results[0].1);
@@ -5720,6 +5755,12 @@ foo 0000:05:00.0: Direct firmware load for foo/nothing.bin failed with error -2
     for program in ["journalctl", "dmesg"] {
         sandbox.fake(program, r#"cat "$INAYOS_TEST_ROOT/kernel-log""#);
     }
+    // The real program always prints the options first, then each repository.
+    sandbox.fake(
+        "pacman-conf",
+        r#"printf '[options]\nArchitecture = x86_64\n[core]\nUsage = All\n'
+sed -n '/^\[multilib\]/,$p' "$INAYOS_TEST_ROOT/system/etc/pacman.conf""#,
+    );
     sandbox.fake(
         "pacman",
         r#"printf 'pacman %s\n' "$*" >> "$INAYOS_TEST_LOG"
@@ -5731,7 +5772,10 @@ case "$1" in
             [ "$path" = "$2" ] && [ -e "$root/installed/$package" ] && { echo "$package"; exit 0; }
         done < "$root/owners"; exit 1 ;;
     -Fy) ;;
-    -Syu) if grep -q '^\[multilib\]' "$root/system/etc/pacman.conf"; then : > "$root/multilib-read"; fi ;;
+    -Syu) : > "$root/system-updated" ;;
+    -Sy) for config; do :; done
+         grep '^\[' "$config" > "$root/read-sections"
+         if grep -q '^\[multilib\]' "$config"; then : > "$root/multilib-read"; fi ;;
     -Fq) while read -r path package; do
             [ "$path" = "$2" ] && { echo "$package"; exit 0; }
         done < "$root/repository-files"; exit 1 ;;
@@ -5741,6 +5785,67 @@ case "$1" in
     -Rs) shift; for name in "$@"; do case "$name" in -*) ;; *) rm -f "$root/installed/${name##*/}" ;; esac; done ;;
 esac"#,
     );
+}
+
+#[test]
+fn a_module_that_adds_a_repository_reads_its_list_alone_and_updates_nothing() {
+    let sandbox = Sandbox::new("drivers-one-list");
+    drivers_system(&sandbox);
+    let modules: [&dyn Module; 1] = [&crate::Drivers];
+    sandbox
+        .with(&Answers::new(None), |ctx| {
+            runner::install(ctx, &modules, &modules)
+        })
+        .unwrap();
+    assert!(sandbox.installed("lib32-vulkan-radeon"));
+    assert_eq!(
+        fs::read_to_string(sandbox.root.join("read-sections")).unwrap(),
+        "[options]\n[multilib]\n"
+    );
+    assert!(!sandbox.root.join("system-updated").exists());
+}
+
+#[test]
+fn reading_an_added_repository_leaves_the_other_lists_alone() {
+    let sandbox = Sandbox::new("one-list");
+    sandbox.fake(
+        "pacman-conf",
+        r#"printf '[options]\nArchitecture = x86_64\n[core]\nUsage = All\n[inayos]\nUsage = All\n'"#,
+    );
+    sandbox.fake(
+        "pacman",
+        r#"printf 'pacman %s\n' "$*" >> "$INAYOS_TEST_LOG"
+for config; do :; done
+grep '^\[' "$config" > "$INAYOS_TEST_ROOT/read-sections""#,
+    );
+    sandbox.with(&Answers::new(None), |ctx| {
+        crate::package_manager::read_repository(ctx, "inayos").unwrap();
+    });
+    assert_eq!(
+        fs::read_to_string(sandbox.root.join("read-sections")).unwrap(),
+        "[options]\n[inayos]\n"
+    );
+    assert_eq!(program_calls(&sandbox, "pacman -Sy "), 1);
+    assert_eq!(program_calls(&sandbox, "pacman "), 1);
+}
+
+#[test]
+fn a_package_that_the_mirrors_no_longer_hold_names_the_update_as_the_fix() {
+    let sandbox = Sandbox::new("old-lists");
+    sandbox.fake(
+        "pacman",
+        r#"printf 'pacman %s\n' "$*" >> "$INAYOS_TEST_LOG"
+case "$1" in -Q|-S) exit 1 ;; esac"#,
+    );
+    let modules: [&dyn Module; 1] = [&PackageStep];
+    let io = Answers::new(None);
+    let report = incomplete(sandbox.with(&io, |ctx| runner::install(ctx, &modules, &modules)));
+    assert!(
+        report.failed[0].error.contains("inayos update"),
+        "{}",
+        report.failed[0].error
+    );
+    assert_eq!(program_calls(&sandbox, "pacman -Sy"), 0);
 }
 
 #[test]

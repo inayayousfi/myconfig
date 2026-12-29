@@ -10,13 +10,15 @@ use crate::{Context, Error, ModuleResult};
 
 #[cfg(all(test, unix))]
 pub(crate) use pacman::ensure_paru;
+pub(crate) use pacman::read_repository;
 
 /// The operations that installing and removing modules need from a package system.
 /// Installing and uninstalling here records nothing; `Context::install_packages` and
 /// `Context::uninstall_packages` record around them.
 pub(crate) trait PackageManager {
-    /// Refreshes the package database so installs get current versions.
-    fn refresh(&self, ctx: &Context) -> ModuleResult;
+    /// Makes the package system ready to install, before the first module. It updates
+    /// the installed packages only when nothing could be installed otherwise.
+    fn prepare(&self, ctx: &Context) -> ModuleResult;
 
     /// Updates every installed package.
     fn update(&self, ctx: &Context) -> ModuleResult;

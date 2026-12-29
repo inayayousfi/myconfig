@@ -130,6 +130,12 @@ const DESCRIPTIONS: &[Description] = &[
     ),
     describe("helium", Group::Tools, "Helium", "The web browser."),
     describe(
+        "cursor",
+        Group::Tools,
+        "Bibata pointer",
+        "A black mouse pointer with rounded corners.",
+    ),
+    describe(
         "media",
         Group::Tools,
         "Videos, music and pictures",

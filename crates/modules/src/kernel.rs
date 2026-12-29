@@ -23,6 +23,7 @@ use crate::{
     boot_config::{esp, missing_kernel_options, set_kernel_options},
     boot_loader::{SIGNED_LOADER, put_unsigned_loader, replace_loader, start_from},
     encryption::encrypted_root,
+    package_manager::read_repository,
     pacman_key::{keys_missing, trust_key},
     secure_boot::sign_start,
     support::{
@@ -170,8 +171,7 @@ fn install_kernel(ctx: &Context) -> ModuleResult {
         return Err(format!("{PACMAN_CONF} is missing").into());
     }
     if !signed {
-        // pacman knows the packages of a repository only once it read its database.
-        ctx.packages().refresh(ctx)?;
+        read_repository(ctx, REPOSITORY_NAME)?;
     }
     ctx.install_packages(PACKAGES)
 }

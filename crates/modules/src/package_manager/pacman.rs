@@ -1,17 +1,25 @@
 //! Arch: pacman for official packages, and paru for AUR packages.
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
 use inayos_utils::{PackageSpec, PackageTool};
 use xshell::cmd;
 
 use super::{PackageManager, foreign};
-use crate::{Context, ModuleResult, support::with_temporary_directory};
+use crate::{Context, Error, ModuleResult, support::with_temporary_directory};
 
 pub(super) struct Pacman;
 
 impl PackageManager for Pacman {
-    fn refresh(&self, ctx: &Context) -> ModuleResult {
-        ctx.run(cmd!(ctx.shell, "sudo pacman -Syu --noconfirm"))
+    /// pacman installs the versions that its package lists name, which match the installed
+    /// system until the person updates it. Newer lists without that update could install a
+    /// package that needs newer libraries than the system has. A system that never read its
+    /// lists can install nothing, so only that one is updated here.
+    fn prepare(&self, ctx: &Context) -> ModuleResult {
+        let sh = ctx.shell;
+        if ctx.succeeds(cmd!(sh, "pacman -Si pacman"))? {
+            return Ok(());
+        }
+        ctx.run(cmd!(sh, "sudo pacman -Syu --noconfirm"))
     }
 
     fn update(&self, ctx: &Context) -> ModuleResult {
@@ -44,14 +52,16 @@ impl PackageManager for Pacman {
             ctx.run(cmd!(
                 sh,
                 "sudo pacman -S --needed --noconfirm {official...}"
-            ))?;
+            ))
+            .map_err(with_old_lists_advice)?;
         }
         if !aur.is_empty() {
             ensure_paru(ctx)?;
             ctx.run(cmd!(
                 sh,
                 "paru -S --needed --noconfirm --skipreview --removemake {aur...}"
-            ))?;
+            ))
+            .map_err(with_old_lists_advice)?;
         }
         Ok(())
     }
@@ -118,6 +128,44 @@ impl PackageManager for Pacman {
         }
         Ok(())
     }
+}
+
+/// The mirrors keep only the newest version of a package, so a download can fail when the
+/// package lists are older.
+fn with_old_lists_advice(error: Error) -> Error {
+    format!(
+        "{error}. If a package was not found, the package lists are older than the mirrors: \
+         run `inayos update`, which updates the whole system, then install again"
+    )
+    .into()
+}
+
+/// Reads the package list of `repository`, which pacman's configuration has just gained.
+/// The lists of the other repositories stay as they are, so they still match the installed
+/// system.
+pub(crate) fn read_repository(ctx: &Context, repository: &str) -> ModuleResult {
+    let sh = ctx.shell;
+    let whole = ctx.read(cmd!(sh, "pacman-conf"))?;
+    with_temporary_directory("pacman-repository", |directory| {
+        let config = directory.join("pacman.conf");
+        fs::write(&config, only_repository(&whole, repository))?;
+        ctx.run(cmd!(sh, "sudo pacman -Sy --noconfirm --config {config}"))
+    })
+}
+
+/// The `[options]` and `[repository]` sections of `config`.
+fn only_repository(config: &str, repository: &str) -> String {
+    let wanted = ["[options]".to_owned(), format!("[{repository}]")];
+    let mut keep = false;
+    config
+        .split_inclusive('\n')
+        .filter(|line| {
+            if line.starts_with('[') {
+                keep = wanted.iter().any(|section| section == line.trim_end());
+            }
+            keep
+        })
+        .collect()
 }
 
 /// The configuration files that `pacman -Qii` lists under "Backup Files", one per line,

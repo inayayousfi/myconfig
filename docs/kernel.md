@@ -25,12 +25,12 @@ CachyOS's signature must be the only one on the kernel and on its systemd-boot. 
 
 The packages from CachyOS are the kernel, its certificate and, for an NVIDIA card, the driver built for that kernel. The driver's module needs one exact version of `nvidia-utils`, so the three NVIDIA packages come from CachyOS together. The `drivers` module installs them.
 
-`/etc/pacman.d/inayos-cachyos.conf` adds the `[cachyos]` repository. `/etc/pacman.conf` includes it last, so Arch's packages win. The repository takes no part in `pacman -Syu`, and `nvidia-utils` is ignored there. `inayos update` updates these packages.
+`/etc/pacman.d/inayos-cachyos.conf` adds the `[cachyos]` repository. `/etc/pacman.conf` includes it last, so Arch's packages win. The repository takes no part in `pacman -Syu`, and `nvidia-utils` is ignored there. `inayos-update` updates these packages.
 
 The package of the signed systemd-boot depends on one exact version of systemd, which Arch does not always have. The module downloads the package, checks its signature and takes only the signed file out of it. Never install that package.
 
 ## Remove
 
-`remove` refuses while CachyOS's NVIDIA driver is installed: it needs the signed kernel, and an exact version of `nvidia-utils` that would block the updates of the system. `inayos remove kernel drivers` removes both, and `inayos install drivers` then installs Arch's driver.
+`remove` refuses while CachyOS's NVIDIA driver is installed: it needs the signed kernel, and an exact version of `nvidia-utils` that would block the updates of the system. `inayos-setup remove kernel drivers` removes both, and `inayos-setup install drivers` then installs Arch's driver.
 
 `remove` installs `linux` and puts Arch's systemd-boot in the place of the signed one before it takes the signed files away. When the machine has its Secure Boot keys, it signs both. pacman never uninstalls the running kernel, so the signed kernel package stays until `remove` runs again after a restart. The guard starts the kernel that belongs to the systemd-boot in place.

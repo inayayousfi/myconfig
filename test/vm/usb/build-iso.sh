@@ -1,13 +1,13 @@
 #!/bin/bash
 # Builds the InayOS USB stick image inside the Arch build guest. It runs as root.
 #
-#   build-iso.sh <overlay> <installer> <system-binary> <repository> <osk-url> <iso> <agent-config>
+#   build-iso.sh <overlay> <installer> <rollback> <system-binary> <repository> <osk-url> <iso> <agent-config>
 #
 # <agent-config> is the repository's ai package, which gives the live user the same agent
 # instructions, skills and Claude Code settings as an installed system.
 # <repository> is the local InayOS pacman repository that the xtask built on the host, from
 # which the installer installs the inayos and inayos-keyring packages into the new system.
-# <system-binary> is the inayos binary those packages hold, with which the installer lists
+# <system-binary> is the inayos-setup program those packages hold, with which the installer lists
 # the modules of the profile.
 # The profile is archiso's releng profile with the overlay copied over it: every overlay file
 # replaces or adds the file at the same path, except packages.x86_64, whose lines are appended
@@ -16,11 +16,12 @@ set -euo pipefail
 
 overlay=$1
 installer=$2
-system_binary=$3
-repository=$4
-osk_url=$5
-iso=$6
-agent_config=$7
+rollback=$3
+system_binary=$4
+repository=$5
+osk_url=$6
+iso=$7
+agent_config=$8
 
 # mkarchiso needs several GB of work space, more than the /tmp memory file system holds.
 build=/var/tmp/inayos-usb
@@ -53,8 +54,9 @@ fi
 sed -i 's/archisosearchuuid=%ARCHISO_UUID%/& firmware_class.dyndbg=+p log_buf_len=4M/' "${entries[@]}"
 
 echo "==> Placing the installer binaries and the InayOS repository"
-install -D -m 755 "$installer" "$profile/airootfs/usr/local/bin/inayos-installer"
-install -D -m 755 "$system_binary" "$profile/airootfs/usr/local/lib/inayos/inayos"
+install -D -m 755 "$installer" "$profile/airootfs/usr/local/bin/inayos-installer-iso"
+install -D -m 755 "$rollback" "$profile/airootfs/usr/local/bin/inayos-rollback"
+install -D -m 755 "$system_binary" "$profile/airootfs/usr/local/lib/inayos/inayos-setup"
 if [[ ! -f $repository/inayos.db ]]; then
     echo "error: $repository holds no inayos.db" >&2
     exit 1

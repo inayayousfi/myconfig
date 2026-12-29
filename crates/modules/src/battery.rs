@@ -16,11 +16,11 @@ use crate::{
 
 pub struct Battery;
 
-/// `inayos`, whose package holds `inayos-battery`; UPower; and `notify-send`.
+/// `inayos`, whose package holds `inayos-low-battery`; UPower; and `notify-send`.
 const PACKAGES: &[Package] = &[Package::Inayos, Package::Upower, Package::Libnotify];
 /// The program that shows the notifications.
-const PROGRAM: &str = "/usr/bin/inayos-battery";
-const NOTIFY: &str = "inayos-battery.service";
+const PROGRAM: &str = "/usr/bin/inayos-low-battery";
+const NOTIFY: &str = "inayos-low-battery.service";
 const UPOWER: &str = "upower.service";
 /// Where UPower keeps whether the charge limit is on: `1` or `0`. It applies the limit at
 /// each start, on the batteries that have one, and Plasma's power settings change it.
@@ -58,7 +58,7 @@ impl Module for Battery {
     }
 
     fn needs(&self) -> &'static [Need] {
-        // The repository module installs the inayos package, which holds inayos-battery.
+        // The repository module installs the inayos package, which holds inayos-low-battery.
         &[
             Need::Hard("base"),
             Need::Hard("inayos-repository"),

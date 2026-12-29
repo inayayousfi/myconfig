@@ -167,14 +167,15 @@ fn build_in_guest(
         let binary = binaries
             .iter()
             .find(|binary| binary.executable == executable)
-            .expect("the Arch guest receives the installer and the desktop installer");
+            .expect("the Arch guest receives the programs of the stick");
         format!("{home}/{}", binary.guest_path)
     };
     let command = format!(
         "printf '%s\\n' '{GUEST_PASSWORD}' | sudo -S -p '' bash {home}/build-iso.sh \
-         {home}/usb-profile {} {} {home}/inayos-repo '{OSK_URL}' {GUEST_ISO} {home}/agent-config",
-        binary("inayos-installer"),
-        binary("inayos-arch-desktop"),
+         {home}/usb-profile {} {} {} {home}/inayos-repo '{OSK_URL}' {GUEST_ISO} {home}/agent-config",
+        binary("inayos-installer-iso"),
+        binary("inayos-rollback"),
+        binary("inayos-setup"),
     );
     guest.run_logged(&command, &folder.join("logs/build-iso.log"))?;
     Ok(())

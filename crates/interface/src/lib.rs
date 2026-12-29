@@ -1,7 +1,6 @@
 //! The command line and the interactive screen shared by every installer app.
-mod plain;
+mod answers;
 mod screen;
-mod sudo;
 
 use std::{
     cell::RefCell,
@@ -12,18 +11,17 @@ use std::{
 
 use clap::{Parser, Subcommand};
 use inayos_modules::{
-    Context, Interaction, Module, ModuleResult, Need, PackageSystem, RunMode, leftovers, runner,
+    Context, Interaction, Module, ModuleResult, Need, Platform, RunMode, leftovers, runner,
     state::StateStore,
 };
+use inayos_system::{Plain, Session};
 use xshell::Shell;
+
+use answers::Answered;
 
 /// Exit code when a question had no answer, so a remove kept something or an install
 /// skipped a module, and nothing failed.
 pub const UNANSWERED: u8 = 3;
-
-/// The text that ends every question of the plain command line, after which it reads the
-/// answer.
-pub const QUESTION_END: &str = " [y/N] ";
 
 #[derive(Parser)]
 #[command(about = "Installs, verifies and removes this machine's configuration")]
@@ -65,18 +63,6 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
-    /// Updates the system's packages, then the installed programs that they leave out, such
-    /// as the coding agents. Naming modules updates only the programs of those modules.
-    Update {
-        modules: Vec<String>,
-        /// Runs in the administrator window that `update` opens on Windows, which stays
-        /// open after a failure.
-        #[arg(long, hide = true)]
-        elevated: bool,
-    },
-    /// Shows the packages this machine's hardware needs, or installs the missing ones.
-    #[command(subcommand)]
-    Drivers(DriversAction),
     /// Prints the module names in profile order.
     List {
         /// Follows each name with `:` and the modules it hard-needs, separated by spaces,
@@ -84,73 +70,17 @@ enum Command {
         #[arg(long, hide = true)]
         needs: bool,
     },
-    /// Steps the installer starts by itself, such as an elevated child or a login service.
-    #[command(hide = true, subcommand)]
-    Internal(Internal),
-}
-
-#[derive(Subcommand)]
-enum DriversAction {
-    /// Lists the packages the hardware needs and why, and fails when one is missing.
-    Check,
-    /// Installs the packages the hardware needs.
-    Install,
-}
-
-impl DriversAction {
-    /// The verify or install of the drivers module that the action is.
-    fn command(self) -> Command {
-        let modules = vec![inayos_modules::Drivers::NAME.to_owned()];
-        match self {
-            DriversAction::Check => Command::Verify {
-                modules,
-                installer_mode: false,
-            },
-            DriversAction::Install => Command::Install {
-                modules,
-                installer_mode: false,
-                answers: None,
-            },
-        }
-    }
-}
-
-#[derive(Subcommand)]
-enum Internal {
-    #[command(subcommand, name = "shared-desktop")]
-    SharedDesktop(SharedDesktopStep),
-}
-
-#[derive(Subcommand)]
-enum SharedDesktopStep {
-    /// Moves the shared desktop items, writing each move to RECORD. Replaces an item
-    /// already on DESKTOP only when the JSON list in REPLACE names its shared item.
-    Move {
-        record: PathBuf,
-        desktop: PathBuf,
-        replace: PathBuf,
-    },
-    /// Undoes the move described in CHANGE.
-    MoveBack { change: PathBuf },
 }
 
 /// What one installer app is: its title, its package manager and its profile.
 pub struct Profile<'a> {
     pub title: &'a str,
-    pub package_system: PackageSystem,
+    pub platform: &'static dyn Platform,
     pub modules: &'a [&'a dyn Module],
-    /// Why the profile must not be installed on this machine, on which `update` still works.
-    pub update_only: Option<String>,
 }
 
 pub fn main(profile: Profile<'_>) -> ExitCode {
     let arguments = Arguments::parse();
-    if let Some(refusal) = &profile.update_only
-        && !matches!(arguments.command, Some(Command::Update { .. }))
-    {
-        eprintln!("error: {refusal}");
-        return ExitCode::FAILURE;
-    }
     let result = match arguments.command {
         None => screen::run(&profile),
         Some(Command::List { needs }) => {
@@ -163,11 +93,6 @@ pub fn main(profile: Profile<'_>) -> ExitCode {
             }
             Ok(false)
         }
-        Some(Command::Internal(step)) => run_internal(step).map(|()| false),
-        Some(Command::Update { modules, elevated }) => {
-            run_update(&profile, &modules, elevated).map(|()| false)
-        }
-        Some(Command::Drivers(action)) => run_plain(&profile, action.command()),
         Some(command) => run_plain(&profile, command),
     };
     report(result)
@@ -276,7 +201,7 @@ fn set_session_bus(_shell: &Shell) {}
 const INSTALLER_RETRY_WAITS: [Duration; 2] = [Duration::from_secs(15), Duration::from_secs(60)];
 
 fn with_context<T>(
-    package_system: PackageSystem,
+    platform: &'static dyn Platform,
     io: &dyn Interaction,
     mode: RunMode,
     action: impl FnOnce(&Context) -> ModuleResult<T>,
@@ -298,28 +223,13 @@ fn with_context<T>(
         }
     };
     let state = RefCell::new(StateStore::open_user(&home)?);
-    let mut ctx =
-        Context::new(package_system, &shell, Path::new(&home), io, &state).with_run_mode(mode);
+    let mut ctx = Context::new(platform, &shell, Path::new(&home), io, &state).with_run_mode(mode);
     // Nobody watches an installer-mode run, so a failed module gets two more tries before
     // the installer sees the failure. A run with a person would ask its questions again.
     if mode == RunMode::Installer {
         ctx = ctx.with_retry_waits(&INSTALLER_RETRY_WAITS);
     }
     action(&ctx)
-}
-
-fn run_internal(step: Internal) -> ModuleResult {
-    use inayos_modules::internal;
-    match step {
-        Internal::SharedDesktop(SharedDesktopStep::Move {
-            record,
-            desktop,
-            replace,
-        }) => internal::elevated_move(&record, &desktop, &replace),
-        Internal::SharedDesktop(SharedDesktopStep::MoveBack { change }) => {
-            internal::elevated_move_back(&change)
-        }
-    }
 }
 
 /// The modules that `remove` names, in profile order, and whether it names the leftovers
@@ -340,54 +250,6 @@ fn select_removal<'a>(
     Ok((select(profile, &modules)?, leftovers))
 }
 
-/// Updates the programs of the modules that `names` lists, or the whole machine without
-/// names. It opens no recorded state, because an update records nothing.
-fn run_update(profile: &Profile<'_>, names: &[String], elevated: bool) -> ModuleResult {
-    let modules = select(profile, names)?;
-    let system = names.is_empty();
-    // Only the system's packages need sudo.
-    let _session = system
-        .then(|| sudo::Session::start_interactive(profile.package_system))
-        .transpose()?;
-    let shell = Shell::new()?;
-    let home = home()?;
-    let state = RefCell::new(StateStore::unrecorded());
-    let ctx = Context::new(profile.package_system, &shell, &home, &plain::Plain, &state);
-    // Winget's installers would each ask for administrator rights, and so would moving the
-    // shortcuts, so on Windows one administrator process does everything.
-    if profile.package_system == PackageSystem::Winget && !elevated {
-        use inayos_modules::internal::{is_administrator, restart_elevated};
-        if !is_administrator(&ctx)? {
-            let mut arguments = vec!["update", "--elevated"];
-            arguments.extend(names.iter().map(String::as_str));
-            println!("Updating in an administrator window");
-            restart_elevated(&ctx, &arguments)?;
-            println!("Everything is up to date");
-            return Ok(());
-        }
-    }
-    let failures = runner::update(&ctx, &modules, system);
-    if failures.is_empty() {
-        println!("Everything is up to date");
-        return Ok(());
-    }
-    let failures: Vec<String> = failures
-        .iter()
-        .map(|error| format!("  - {error}"))
-        .collect();
-    let report = format!(
-        "{} update(s) failed:\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
-    if elevated {
-        // The window closes with this process, so the person reads the failures first.
-        eprintln!("error: {report}\nPress Enter to close this window.");
-        std::io::stdin().read_line(&mut String::new())?;
-    }
-    Err(report.into())
-}
-
 /// Runs one command line action and returns whether a question went unanswered.
 fn run_plain(profile: &Profile<'_>, command: Command) -> ModuleResult<bool> {
     // Unknown module names are reported before sudo asks for a password.
@@ -396,10 +258,7 @@ fn run_plain(profile: &Profile<'_>, command: Command) -> ModuleResult<bool> {
             (select(profile, modules)?, false)
         }
         Command::Remove { modules, .. } => select_removal(profile, modules)?,
-        Command::List { .. }
-        | Command::Internal(_)
-        | Command::Drivers(_)
-        | Command::Update { .. } => return Ok(false),
+        Command::List { .. } => return Ok(false),
     };
     let (mode, io): (RunMode, Box<dyn Interaction>) = match &command {
         Command::Install {
@@ -408,75 +267,65 @@ fn run_plain(profile: &Profile<'_>, command: Command) -> ModuleResult<bool> {
             ..
         } => (
             RunMode::Installer,
-            Box::new(plain::Answered::read(answers.as_deref())?),
+            Box::new(Answered::read(answers.as_deref())?),
         ),
         Command::Verify {
             installer_mode: true,
             ..
-        } => (RunMode::Installer, Box::new(plain::Answered::read(None)?)),
-        _ => (RunMode::Live, Box::new(plain::Plain)),
+        } => (RunMode::Installer, Box::new(Answered::read(None)?)),
+        _ => (RunMode::Live, Box::new(Plain)),
     };
     let _session = match mode {
-        RunMode::Live => sudo::Session::start_interactive(profile.package_system)?,
+        RunMode::Live => Session::start_interactive()?,
         // Nobody can type a password inside the installer's run.
         RunMode::Installer => {
-            if !sudo::Session::cached(profile.package_system) {
+            if !Session::cached() {
                 return Err("installer mode needs sudo to work without a password".into());
             }
-            if !sudo::Session::preserves_offline(profile.package_system) {
+            if !Session::preserves_offline() {
                 return Err(
                     "installer mode needs sudo to keep SYSTEMD_OFFLINE, which a sudoers rule for every command allows"
                         .into(),
                 );
             }
-            sudo::Session::start_cached(profile.package_system)
+            Session::start_cached()
         }
     };
-    with_context(
-        profile.package_system,
-        io.as_ref(),
-        mode,
-        |ctx| match command {
-            Command::Install { .. } => match runner::install(ctx, profile.modules, &modules) {
-                Ok(()) => {
-                    println!("{} profile completed successfully", profile.title);
-                    Ok(false)
-                }
-                Err(error) if matches!(&error, runner::InstallError::Incomplete(report) if report.only_unanswered()) =>
-                {
-                    eprintln!("{error}");
-                    Ok(true)
-                }
-                Err(error) => Err(error.into()),
-            },
-            Command::Verify { .. } => {
-                let failures: Vec<_> = runner::verify(ctx, &modules)
-                    .into_iter()
-                    .filter_map(|(name, result)| {
-                        result.err().map(|error| format!("{name}: {error}"))
-                    })
-                    .collect();
-                if failures.is_empty() {
-                    println!("Every module verified successfully");
-                    Ok(false)
-                } else {
-                    Err(failures.join("\n").into())
-                }
+    with_context(profile.platform, io.as_ref(), mode, |ctx| match command {
+        Command::Install { .. } => match runner::install(ctx, profile.modules, &modules) {
+            Ok(()) => {
+                println!("{} profile completed successfully", profile.title);
+                Ok(false)
             }
-            Command::Remove { force, .. } => {
-                let report = if leftovers {
-                    runner::remove_with_leftovers(ctx, profile.modules, &modules, force)?
-                } else {
-                    runner::remove(ctx, profile.modules, &modules, force)?
-                };
-                Ok(report.unanswered)
+            Err(error) if matches!(&error, runner::InstallError::Incomplete(report) if report.only_unanswered()) =>
+            {
+                eprintln!("{error}");
+                Ok(true)
             }
-            Command::List { .. }
-            | Command::Internal(_)
-            | Command::Drivers(_)
-            | Command::Update { .. } => Ok(false),
+            Err(error) => Err(error.into()),
         },
-    )
+        Command::Verify { .. } => {
+            let failures: Vec<_> = runner::verify(ctx, &modules)
+                .into_iter()
+                .filter_map(|(name, result)| result.err().map(|error| format!("{name}: {error}")))
+                .collect();
+            if failures.is_empty() {
+                println!("Every module verified successfully");
+                Ok(false)
+            } else {
+                Err(failures.join("\n").into())
+            }
+        }
+        Command::Remove { force, .. } => {
+            let report = if leftovers {
+                runner::remove_with_leftovers(ctx, profile.modules, &modules, force)?
+            } else {
+                runner::remove(ctx, profile.modules, &modules, force)?
+            };
+            Ok(report.unanswered)
+        }
+        Command::List { .. } => Ok(false),
+    })
 }
 
 #[cfg(test)]

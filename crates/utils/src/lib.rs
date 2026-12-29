@@ -1,10 +1,8 @@
-use package_catalog::{AptRepository, PACKAGE_NAMES, Package, Platform};
+use package_catalog::{AptRepository, Names, Package, Source};
 
 mod files;
-mod programs;
 
 pub use files::{ExistingFilePolicy, install_embedded_file, install_embedded_file_with_policy};
-pub use programs::find_program;
 
 /// Package identifier and the tool that will eventually install it.
 /// On Arch, official packages use Pacman and AUR packages use Paru.
@@ -24,48 +22,33 @@ pub enum PackageTool {
     Winget,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PackageSystem {
-    Arch,
-    Apt,
-    Winget,
-}
-
-/// Resolve an existing catalog mapping without executing a package manager.
-pub fn resolve_package(package: Package, system: PackageSystem) -> Option<PackageSpec> {
-    let tools: &[PackageTool] = match system {
-        PackageSystem::Arch => &[PackageTool::Pacman, PackageTool::Paru],
-        PackageSystem::Apt => &[PackageTool::Apt],
-        PackageSystem::Winget => &[PackageTool::Winget],
+/// The package of `names`, the table of one platform, that `package` stands for there.
+pub fn resolve_package(package: Package, names: &Names) -> Option<PackageSpec> {
+    let (_, source, name) = names.iter().find(|(candidate, ..)| *candidate == package)?;
+    let (tool, apt_repository) = match source {
+        Source::Pacman => (PackageTool::Pacman, None),
+        Source::Aur => (PackageTool::Paru, None),
+        Source::Apt => (PackageTool::Apt, None),
+        Source::AptVendor(repository) => (PackageTool::Apt, Some(*repository)),
+        Source::Winget => (PackageTool::Winget, None),
     };
-    tools.iter().find_map(|tool| {
-        PACKAGE_NAMES
-            .iter()
-            .find_map(|&((candidate, platform), name)| {
-                let (source, apt_repository) = match platform {
-                    Platform::Pacman => (PackageTool::Pacman, None),
-                    Platform::Aur => (PackageTool::Paru, None),
-                    Platform::Apt => (PackageTool::Apt, None),
-                    Platform::AptVendor(repository) => (PackageTool::Apt, Some(repository)),
-                    Platform::Winget => (PackageTool::Winget, None),
-                };
-                (candidate == package && source == *tool).then_some(PackageSpec {
-                    tool: source,
-                    name,
-                    apt_repository,
-                })
-            })
+    Some(PackageSpec {
+        tool,
+        name,
+        apt_repository,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use package_catalog::{ARCH, UBUNTU, WINDOWS};
+
     use super::*;
 
     #[test]
     fn arch_selects_paru_for_aur_packages() {
         assert_eq!(
-            resolve_package(Package::Kanata, PackageSystem::Arch),
+            resolve_package(Package::Kanata, ARCH),
             Some(PackageSpec {
                 tool: PackageTool::Paru,
                 name: "kanata-bin",
@@ -73,7 +56,7 @@ mod tests {
             })
         );
         assert_eq!(
-            resolve_package(Package::Git, PackageSystem::Arch),
+            resolve_package(Package::Git, ARCH),
             Some(PackageSpec {
                 tool: PackageTool::Pacman,
                 name: "git",
@@ -84,19 +67,19 @@ mod tests {
 
     #[test]
     fn apt_packages_from_a_vendor_carry_its_repository() {
-        let spec = resolve_package(Package::Docker, PackageSystem::Apt).unwrap();
+        let spec = resolve_package(Package::Docker, UBUNTU).unwrap();
         assert_eq!(spec.name, "docker-ce");
         assert_eq!(
             spec.apt_repository.map(|repository| repository.id),
             Some("docker")
         );
-        let spec = resolve_package(Package::Ripgrep, PackageSystem::Apt).unwrap();
+        let spec = resolve_package(Package::Ripgrep, UBUNTU).unwrap();
         assert_eq!(spec.name, "ripgrep");
         assert_eq!(spec.apt_repository, None);
     }
 
     #[test]
     fn unavailable_mappings_are_not_invented() {
-        assert_eq!(resolve_package(Package::Yazi, PackageSystem::Winget), None);
+        assert_eq!(resolve_package(Package::Yazi, WINDOWS), None);
     }
 }

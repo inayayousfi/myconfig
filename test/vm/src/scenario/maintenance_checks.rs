@@ -183,7 +183,7 @@ pub fn cleanup_problem(snapshots: &[Snapshot], limits: Limits) -> Option<String>
 }
 
 /// Whether the pacman hook `hook` has a path trigger on `target`, such as
-/// `usr/bin/inayos-guard`, so that a transaction that changes that file runs it.
+/// `usr/bin/inayos-boot-guard`, so that a transaction that changes that file runs it.
 pub fn hook_has_path_target(hook: &str, target: &str) -> bool {
     let mut path_trigger = false;
     let mut targets = Vec::new();
@@ -343,14 +343,17 @@ mod tests {
     #[test]
     fn only_a_path_trigger_on_the_file_counts() {
         let hook = "[Trigger]\nOperation = Upgrade\nType = Path\nTarget = usr/bin/snapper\n\
-                    Target = usr/bin/inayos-guard\n\n\
+                    Target = usr/bin/inayos-boot-guard\n\n\
                     [Trigger]\nType = Package\nTarget = inayos\n\n\
-                    [Action]\nWhen = PostTransaction\nExec = /usr/bin/inayos-guard check-update\n";
-        assert!(hook_has_path_target(hook, "usr/bin/inayos-guard"));
+                    [Action]\nWhen = PostTransaction\nExec = /usr/bin/inayos-boot-guard check-update\n";
+        assert!(hook_has_path_target(hook, "usr/bin/inayos-boot-guard"));
         assert!(!hook_has_path_target(hook, "inayos"));
         assert!(!hook_has_path_target(hook, "usr/bin/inayos"));
-        let package_only = "[Trigger]\nType = Package\nTarget = usr/bin/inayos-guard\n";
-        assert!(!hook_has_path_target(package_only, "usr/bin/inayos-guard"));
+        let package_only = "[Trigger]\nType = Package\nTarget = usr/bin/inayos-boot-guard\n";
+        assert!(!hook_has_path_target(
+            package_only,
+            "usr/bin/inayos-boot-guard"
+        ));
     }
 
     #[test]

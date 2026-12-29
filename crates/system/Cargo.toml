@@ -1,0 +1,9 @@
+[package]
+name = "inayos-system"
+version.workspace = true
+edition = "2024"
+
+[dependencies]
+xshell = "0.2.7"
+base64 = "0.23.1"
+serde = { version = "1.0.229", features = ["derive"] }

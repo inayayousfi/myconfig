@@ -11,13 +11,14 @@
 use std::path::{Path, PathBuf};
 
 use embedded_dotfiles::BOOT_LOADER_ASSETS;
+use inayos_system::signed_kernel::{SIGNED_LOADER, esp, replace_loader};
 use typed_fs_rs::{EmbeddedDirectory, EmbeddedFile};
 use xshell::cmd;
 
 use crate::{
     Context, Footprint, Kernel, Module, ModuleResult, Need, Package, ServiceScope,
-    boot_config::{esp, images_without, missing_kernel_options, set_kernel_options},
-    support::{install_system_file, read_system_bytes, verify_packages},
+    boot_config::{images_without, missing_kernel_options, set_kernel_options},
+    support::{read_system_bytes, verify_packages},
 };
 
 pub struct BootLoader;
@@ -27,9 +28,6 @@ impl BootLoader {
 }
 
 const PACKAGES: &[Package] = &[Package::Efibootmgr];
-/// The systemd-boot that CachyOS signed, from the top of the EFI system partition. The
-/// kernel module puts it there with the signed kernel.
-pub(crate) const SIGNED_LOADER: &str = "EFI/cachyos-eac/systemd-bootx64.efi";
 /// The systemd-boot of the systemd package, from the top of the EFI system partition.
 const LOADER: &str = "EFI/systemd/systemd-bootx64.efi";
 /// Where the systemd package keeps systemd-boot.
@@ -224,16 +222,6 @@ pub(crate) fn start_from(ctx: &Context, esp: &Path, loader: &Path) -> ModuleResu
         }
     }
     Ok(())
-}
-
-/// Replaces `loader` on the EFI system partition with `contents`. The new file is complete
-/// on the disk before it takes the name, so the machine keeps a loader if it stops meanwhile.
-pub(crate) fn replace_loader(ctx: &Context, loader: &Path, contents: &[u8]) -> ModuleResult {
-    let sh = ctx.shell;
-    let new = PathBuf::from(format!("{}.new", loader.display()));
-    install_system_file(ctx, &new, contents, "0644")?;
-    ctx.run(cmd!(sh, "sudo sync {new}"))?;
-    ctx.run(cmd!(sh, "sudo mv -f {new} {loader}"))
 }
 
 /// Puts systemd-boot, its configuration and its firmware boot entry in place.

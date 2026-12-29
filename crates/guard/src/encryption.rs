@@ -2,7 +2,7 @@
 //!
 //! Each volume normally has one TPM2 slot bound to PCR 7, the Secure Boot state, and the
 //! recovery key. A temporary slot is a TPM2 slot bound to no PCR: the installer leaves one
-//! for the first boot, and `prepare-firmware-update` adds one before a firmware or Secure
+//! for the first boot, and `inayos-before-firmware-update` adds one before a firmware or Secure
 //! Boot database update changes PCR 7. At the next normal boot, `check-boot` enrolls a
 //! new slot bound to PCR 7 and removes the temporary slot and the earlier PCR 7 slot.
 //!
@@ -257,7 +257,7 @@ fn tpm_opens(slots: &[TpmSlot], dead: &[u32]) -> bool {
 }
 
 /// The command that binds the volumes to PCR 7 again with the recovery key.
-pub const REBIND: &str = "sudo inayos-guard rebind";
+pub const REBIND: &str = "sudo inayos-recovery-key";
 
 /// Runs a program and returns its standard output, or the failure in plain words.
 fn run(system: &dyn System, program: &str, args: &[&str]) -> Result<String, String> {
@@ -328,7 +328,7 @@ pub enum Hold<'a> {
     /// reason given. A slot bound to PCR 7 now would not open the volume in the right
     /// state, so this is a failure.
     SecureBoot(&'a str),
-    /// `prepare-firmware-update` ran during this boot, so the temporary slots protect a
+    /// `inayos-before-firmware-update` ran during this boot, so the temporary slots protect a
     /// firmware update that has not changed PCR 7 yet.
     FirmwareUpdate,
 }
@@ -852,7 +852,7 @@ pub(crate) mod tests {
         assert!(
             report.failures[0].starts_with("system: no TPM2 slot opens the volume on this boot")
         );
-        assert!(report.failures[0].contains("sudo inayos-guard rebind"));
+        assert!(report.failures[0].contains("sudo inayos-recovery-key"));
         assert_eq!(
             report.state,
             ["system: TPM2 slot 1 bound to PCR 7, does not open the volume"]

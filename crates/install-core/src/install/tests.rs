@@ -13,7 +13,7 @@ const WIFI_PASSWORD: &str = "w1fi-pass";
 macro_rules! inayos {
     ($args:literal) => {
         concat!(
-            "arch-chroot -S -u tester /mnt env SYSTEMD_OFFLINE=1 TMPDIR=/var/tmp /usr/bin/inayos ",
+            "arch-chroot -S -u tester /mnt env SYSTEMD_OFFLINE=1 TMPDIR=/var/tmp /usr/bin/inayos-setup ",
             $args
         )
     };
@@ -23,7 +23,7 @@ const INSTALL_COMMAND: &str =
 const VERIFY_COMMAND: &str = inayos!("verify --installer-mode");
 /// The profile of `live_system`: base, boot-loader and kde-plasma are locked, secure-boot is
 /// vital when the answers turn it on, and login is a comfort module.
-const LIST_NEEDS: &str = "/usr/local/lib/inayos/inayos list --needs";
+const LIST_NEEDS: &str = "/usr/local/lib/inayos/inayos-setup list --needs";
 const PROFILE: &str =
     "base:\nboot-loader: base\nsecure-boot: boot-loader\nkde-plasma: base\nlogin: base\n";
 const INSTALL: &str = inayos!(
@@ -70,7 +70,7 @@ fn wipe() -> Answers {
 
 fn settings() -> Settings {
     Settings {
-        system_binary: "/usr/local/lib/inayos/inayos".into(),
+        system_binary: "/usr/local/lib/inayos/inayos-setup".into(),
         repository: "/usr/local/lib/inayos/repo".into(),
         log_file: Some("/var/log/inayos-installer.log".into()),
     }
@@ -85,7 +85,7 @@ const LSBLK: &str = r#"{"blockdevices":[{"path":"/dev/vda","type":"disk","mountp
 fn live_system() -> FakeHost {
     let host = FakeHost::default();
     host.dir("/sys/firmware/efi/efivars", (0, 0));
-    host.file("/usr/local/lib/inayos/inayos", "binary");
+    host.file("/usr/local/lib/inayos/inayos-setup", "binary");
     host.respond(LIST_NEEDS, [ok(PROFILE)]);
     host.file("/usr/local/lib/inayos/repo/inayos.db", "");
     host.file("/etc/pacman.conf", LIVE_PACMAN_CONF);
@@ -1254,7 +1254,7 @@ fn the_secure_boot_answer_chooses_whether_the_secure_boot_module_runs() {
     // The guard signs its images only once the keys are enrolled.
     let guarded = actions
         .iter()
-        .position(|a| a == "arch-chroot /mnt /usr/bin/inayos-guard check-update")
+        .position(|a| a == "arch-chroot /mnt /usr/bin/inayos-boot-guard check-update")
         .unwrap();
     assert!(enrolled < guarded && guarded < verified, "{actions:?}");
 }
@@ -1826,7 +1826,7 @@ fn a_failed_comfort_module_leaves_a_finished_system_that_says_so() {
     assert!(!actions.contains(&VERIFY_COMFORT.to_owned()));
     let reported = sink.all().join("\n");
     assert!(
-        reported.contains("run `inayos install` to try them again"),
+        reported.contains("run `inayos-setup install` to try them again"),
         "{reported}"
     );
 

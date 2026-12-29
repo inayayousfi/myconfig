@@ -9,20 +9,20 @@
 //!
 //! Enrolling writes into the firmware and cannot be undone, so a running system asks
 //! first. In installer mode the module leaves the enrollment to the InayOS installer, which
-//! enrolls once `inayos install` has passed, so a failed install never leaves a firmware
+//! enrolls once `inayos-setup install` has passed, so a failed install never leaves a firmware
 //! that refuses the unsigned installer stick. On a running encrypted system, the boot guard
 //! first gives the volumes a TPM slot that does not depend on the keys, so the disk still
 //! opens at the next boot.
 use std::path::{Path, PathBuf};
 
+use inayos_system::signed_kernel::{SIGNED_LOADER, esp, replace_loader};
 use serde::Deserialize;
 use xshell::cmd;
 
 use crate::{
     Applied, BootLoader, Context, Encryption, Footprint, Kernel, Module, ModuleResult, Need,
     Package,
-    boot_config::esp,
-    boot_loader::{LOADER_SOURCE, SIGNED_LOADER, installed_loader, replace_loader},
+    boot_loader::{LOADER_SOURCE, installed_loader},
     encryption::UKI,
     kernel::is_signed,
     support::{read_system_bytes, verify_packages},
@@ -106,6 +106,7 @@ struct Target {
 const CRYPTTAB: &str = "/etc/crypttab.initramfs";
 /// The boot guard, which adds the TPM slot that survives a change of the keys.
 const GUARD: &str = crate::boot_guard::GUARD;
+const BEFORE_FIRMWARE_UPDATE: &str = crate::boot_guard::BEFORE_FIRMWARE_UPDATE;
 
 /// The firmware's built-in signature database. Some firmware, OVMF among them, has none, and
 /// `sbctl enroll-keys --firmware-builtin` then fails.
@@ -411,10 +412,10 @@ impl Module for SecureBoot {
             // New keys change the Secure Boot state that the TPM checks before it opens
             // an encrypted disk.
             if ctx.succeeds(cmd!(sh, "sudo test -e {CRYPTTAB}"))? {
-                if !ctx.succeeds(cmd!(sh, "sudo test -x {GUARD}"))? {
-                    return Err(format!("{GUARD} is missing, and without its TPM slot the encrypted disk would ask for the recovery key after the keys change; install the boot-guard module first").into());
+                if !ctx.succeeds(cmd!(sh, "sudo test -x {BEFORE_FIRMWARE_UPDATE}"))? {
+                    return Err(format!("{BEFORE_FIRMWARE_UPDATE} is missing, and without its TPM slot the encrypted disk would ask for the recovery key after the keys change; install the boot-guard module first").into());
                 }
-                ctx.run(cmd!(sh, "sudo {GUARD} prepare-firmware-update"))?;
+                ctx.run(cmd!(sh, "sudo {BEFORE_FIRMWARE_UPDATE}"))?;
             } else {
                 let esp = esp(ctx)?.ok_or(NO_LOADER)?;
                 sign_started_kernel(ctx, esp)?;

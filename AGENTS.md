@@ -4,7 +4,7 @@
 
 This repository builds configuration environments for the InayOS desktop on Arch Linux, Arch WSL, Ubuntu Devbox, and Windows Workstation. The repository is the source of truth. Inspect the source here before changing a deployed configuration.
 
-`README.md` gives the supported entry points and install commands. The root `install.sh` and `install.ps1` download the released binary for the platform, keep it as `inayos`, and run it. The release workflow publishes those binaries under fixed names.
+`README.md` gives the supported entry points and install commands. The root `install.sh` and `install.ps1` download the released programs of the platform, install them, and run its setup program. The release workflow publishes them as one file per platform, under fixed names.
 
 The project is moving away from shell scripts. Write new installer logic, tooling and tests in Rust. `install.sh` and `install.ps1` stay scripts because `curl | bash` and `irm | iex` run them before any binary exists.
 
@@ -18,7 +18,7 @@ The deployed package tree is `~/dotfiles`, not `~/.files`. If a task mentions a 
 
 Some home paths point into `~/dotfiles`. A change or deletion inside the deployed tree can therefore change the live configuration even when the visible path is under `~/.config` or `~`. Check both the visible target and its resolved path with `readlink -f`.
 
-The installers record what they change in `~/.local/state/inayos/state.json` (`%LOCALAPPDATA%\inayos\state\state.json` on Windows). `inayos remove` undoes from that record. Do not edit it by hand.
+The installers record what they change in `~/.local/state/inayos/state.json` (`%LOCALAPPDATA%\inayos\state\state.json` on Windows). `inayos-setup remove` undoes from that record. Do not edit it by hand.
 
 ## Repository layout
 
@@ -26,7 +26,7 @@ The top-level areas have different jobs:
 
 - `dotfiles/` contains packages whose paths mirror their destination under the home directory. The binaries embed only the packages and asset folders that `crates/embedded-dotfiles` lists. `dotfiles/old/` contains retired packages that no profile installs, and `dotfiles/assets/` contains files that modules install somewhere other than the home directory.
 
-- `apps/` contains one installer per platform: `arch-desktop`, `arch-wsl`, `ubuntu-devbox`, and `windows`. Each `main.rs` holds that profile's module list, which is the execution plan. Inspect it before assuming that a module runs on a platform.
+- `apps/` contains one folder per program, and `apps/<name>` holds `inayos-<name>`. Each program does one job and is named after the situation in which it runs. The setup programs are `setup` for the InayOS desktop, `wsl-setup`, `ubuntu-setup` and `windows-setup`. Each of their `main.rs` holds that profile's module list, which is the execution plan. Inspect it before assuming that a module runs on a platform.
 
 - `crates/` contains the shared Rust crates. `MODULES-DESIGN.md` at the repository root describes their structure. See "Rust installers" below.
 
@@ -60,7 +60,7 @@ When adding a managed configuration:
 
 The `ai` package owns the shared agent source, Claude configuration, and OpenCode configuration. On Linux, the `agent-config` module stows it through `~/.agents/`, `~/.claude/`, and `~/.config/opencode/`. That module also creates the links that give the other agents the same instructions, such as `~/.config/opencode/AGENTS.md` and `~/.gemini/AGENTS.md` for Antigravity, which point to `~/.agents/AGENTS.md`.
 
-The `ai` package also ships `claude-config-helper`, a Python command shared by Linux and Windows. `docs/agent-config.md` describes it.
+`docs/agent-config.md` describes the module on Linux and Windows. `inayos-before-claude` in `apps/before-claude` prepares Claude Code's own state before `cco`, `ccor` and the boot rescue start it.
 
 Do not add another stored `AGENTS.md` under the OpenCode configuration. The only instruction source is `dotfiles/ai/.agents/AGENTS.md`.
 
@@ -76,7 +76,7 @@ Plasma 6.8 crashes when a panel of an unplugged display is changed. A script tha
 
 Windows modules copy files with recorded writes, install packages with Winget, and change settings through the registry, PowerShell and Windows APIs. They do not provide the Linux package tree or GNU Stow ownership model.
 
-Share a module only when its behavior and paths are genuinely portable. Otherwise give the concept one implementation per mechanism, as `agent_config/stowed.rs` and `agent_config/copied.rs` do. Do not make a Linux module depend on Windows paths, and do not make a Windows module depend on Linux links, systemd, GNU Stow, or Bash.
+Share a module only when its behavior and paths are genuinely portable. Otherwise give the concept one implementation per mechanism, as `crates/modules/src/agent_config/stowed.rs` and `crates/windows-modules/src/agent_config.rs` do. Do not make a Linux module depend on Windows paths, and do not make a Windows module depend on Linux links, systemd, GNU Stow, or Bash.
 
 ## Rust installers
 
@@ -88,11 +88,15 @@ The design has these rules:
 
 - A module is a struct. Anything that differs between platforms or profiles is a field on that struct, set in the app's profile list. Modules do not test the platform or profile at run time, and `Context` has no profile field.
 
-- A module that installs a program outside the system's package manager returns its update from `updates`, so `inayos update` keeps it current. It lists only programs that are on the machine.
+- A program that a module installs outside the system's package manager needs an `Update` in `crates/update`, listed by the update program of each platform that has it. `crates/modules` and `crates/update` do not depend on each other.
+
+- A program does one job. Add an option only to adjust that job; when it would change the job, write another program in `apps/`, and add it to the PKGBUILD or the release archives of its platforms. Name it after the situation in which it runs, without naming Arch, and put any other platform in the name.
+
+- Code that only Windows needs lives in `crates/windows-modules`, so the Linux programs do not carry it. Each program passes its `Platform` in.
 
 - A function that only one module needs is an ordinary method on that struct. Add a function to the trait only when the runner or the interface must call it on every module.
 
-- Source files are named after the concept, not the platform. A concept with one implementation is one file, such as `crates/modules/src/zsh.rs`. A concept with several implementations is a folder, with its options in `mod.rs` and one file per implementation, each named after its mechanism, such as `agent_config/stowed.rs` and `agent_config/copied.rs`. Do not add `linux/` or `windows/` folders.
+- Source files are named after the concept, not the platform. A concept with one implementation is one file, such as `crates/modules/src/zsh.rs`. A concept with several implementations is a folder, with its options in `mod.rs` and one file per implementation, each named after its mechanism, such as `package_manager/pacman.rs` and `package_manager/apt.rs`. An implementation that only Windows uses goes to `crates/windows-modules`. Do not add `linux/` or `windows/` folders.
 
 - Each module owns its config package from `dotfiles/<package>/`. Linux implementations stow it, and Windows implementations copy it. There is no central Dotfiles module.
 
@@ -110,9 +114,9 @@ The design has these rules:
 
 - `state.json` carries a `format` number and the `written_by` InayOS version. When you change the state format, increase `format` and add a migration from the previous one.
 
-- `crates/interface` holds the command line (Clap) and the interactive screen (Ratatui). `crates/modules` must not depend on either. Steps that the installer starts by itself, such as an elevated child process, are hidden subcommands under `inayos internal`.
+- `crates/interface` holds the command line (Clap) and the interactive screen (Ratatui). `crates/modules` must not depend on either. A step that a setup program starts by itself, such as an elevated child process, is a program of its own.
 
-- Each app's `main.rs` contains only the profile list, its platform check, and one call to `inayos_interface::main`.
+- Each setup program's `main.rs` contains only the profile list, its platform check, and one call to `inayos_interface::main`.
 
 - The workspace version in the root `Cargo.toml` is the version of every crate.
 

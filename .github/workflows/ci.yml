@@ -138,9 +138,6 @@ jobs:
           cargo test --workspace --locked
           cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Test Claude configuration helper
-        run: python3 test/test-claude-config-helper.py
-
   # The release workflow builds these targets; checking them here keeps a break from
   # first appearing at tag time.
   release-targets:
@@ -173,4 +170,5 @@ jobs:
       - name: Build the static Linux installers
         run: |
           cargo build --release --locked --target x86_64-unknown-linux-musl \
-            -p inayos-arch-desktop -p inayos-arch-wsl -p inayos-ubuntu-devbox
+            -p inayos-setup -p inayos-wsl-setup -p inayos-ubuntu-setup \
+            -p inayos-update -p inayos-ubuntu-update -p inayos-before-claude

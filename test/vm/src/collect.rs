@@ -78,7 +78,7 @@ pub fn collect(
 }
 
 /// The Arch WSL installer hook in the Windows guest. The cycle names it in
-/// `INAYOS_ARCH_WSL_BINARY`, so the arch-wsl module runs it instead of a release.
+/// `INAYOS_WSL_SETUP`, so the arch-wsl module runs it instead of a release.
 pub fn arch_wsl_hook() -> String {
     format!(r"{WINDOWS_TOOL_DIR}\arch-wsl-hook.sh")
 }

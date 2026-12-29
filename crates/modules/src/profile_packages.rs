@@ -5,10 +5,11 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use inayos_utils::{PackageSystem, resolve_package};
 use xshell::Shell;
 
-use crate::{Context, Event, Interaction, Module, Package, Unanswered, state::StateStore};
+use crate::{
+    Context, Event, Interaction, Module, Package, Platform, Unanswered, state::StateStore,
+};
 
 /// Answers nothing and shows nothing, because reading a footprint asks no question.
 struct Silent;
@@ -31,13 +32,13 @@ impl Interaction for Silent {
 }
 
 /// Each module of `profile`, by name, with each package in its footprint that has no name
-/// on `package_system`.
+/// on `platform`.
 ///
 /// The footprints are read with a context whose home and recorded state live in a
 /// temporary folder, so the check leaves the live state alone.
 pub fn unnamed_packages(
     profile: &[&dyn Module],
-    package_system: PackageSystem,
+    platform: &'static dyn Platform,
 ) -> Vec<(&'static str, Package)> {
     static RUNS: AtomicUsize = AtomicUsize::new(0);
     let home = std::env::temp_dir().join(format!(
@@ -47,7 +48,7 @@ pub fn unnamed_packages(
     ));
     let shell = Shell::new().expect("a shell for reading footprints");
     let state = RefCell::new(StateStore::open(&home.join("state")).expect("a temporary state"));
-    let ctx = Context::new(package_system, &shell, &home, &Silent, &state);
+    let ctx = Context::new(platform, &shell, &home, &Silent, &state);
     let unnamed = profile
         .iter()
         .flat_map(|module| {
@@ -55,7 +56,7 @@ pub fn unnamed_packages(
                 .footprint(&ctx)
                 .packages
                 .into_iter()
-                .filter(|package| resolve_package(*package, package_system).is_none())
+                .filter(|package| platform.package(*package).is_none())
                 .map(|package| (module.name(), package))
         })
         .collect();

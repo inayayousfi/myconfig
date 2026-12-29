@@ -1,28 +1,28 @@
 # Maintenance
 
-This document describes the `maintenance` module of the InayOS desktop profile, `crates/modules/src/maintenance.rs`, its files in `dotfiles/assets/maintenance`, and the `inayos-news` program in `apps/news`.
+This document describes the `maintenance` module of the InayOS desktop profile, `crates/modules/src/maintenance.rs`, its files in `dotfiles/assets/maintenance`, and the programs `inayos-news` and `inayos-before-update`.
 
 The module takes over three chores that Arch leaves to the user: reading the Arch news before an update that needs a manual step, merging `.pacnew` files, and ranking the mirrors. The snapshot cleanup is the `snapshots` module's, as `docs/snapshots.md` describes. Arch's own `archlinux-keyring-wkd-sync.timer` keeps the keyring current.
 
 ## Arch news
 
-`inayos-news` is a small static program, package `inayos-news-app` in `apps/news`. The `inayos` package installs it as `/usr/bin/inayos-news`, so the module needs the `inayos-repository` module and lists the `inayos` package in its footprint.
+Two programs of the `inayos` package read the news: `inayos-news` in `apps/news` and `inayos-before-update` in `apps/before-update`, both around the library `crates/news`. The module therefore needs the `inayos-repository` module and lists the `inayos` package in its footprint.
 
-It fetches the feed with `curl`, which every Arch system has because pacman needs it, with a 10 second limit. The feed address comes from the `INAYOS_NEWS_URL` environment variable, else from the `url=` line of `/etc/inayos-news.conf`, else it is `https://archlinux.org/feeds/news/`. The module installs that file with the Arch feed.
+They fetch the feed with `curl`, which every Arch system has because pacman needs it, with a 10 second limit. The feed address comes from the `INAYOS_NEWS_URL` environment variable, else from the `url=` line of `/etc/inayos-news.conf`, else it is `https://archlinux.org/feeds/news/`. The module installs that file with the Arch feed.
 
 An item announces a manual step when its title or text contains one of the phrases the Arch news uses for it, compared without case: "manual intervention", "intervention required", "requires manual", "action required", "action is required", "needs to be restarted" and "must be restarted".
 
 `/var/lib/inayos-news/read` holds the read mark: the publication time of the newest item read, in seconds since 1970 UTC. An item published after it is unread. Without the file, every item is unread. The folder has mode 2775 and belongs to root and the `wheel` group, so new files in it get that group and the user marks the news read without sudo. `inayos-news` replaces the mark by renaming a new file over it.
 
-The program has three modes:
+What each command does:
 
 - `inayos-news` prints every unread item, oldest first, with its date, title, link and text, then moves the read mark to the newest of them. It exits 1 when the feed cannot be read or the mark cannot be written.
-- `inayos-news --pacman` prints each unread item that announces a manual step, with its date and link, and the command that reads it. It never changes the read mark. It always exits 0: a network error prints one line.
-- `inayos-news --unread-manual` prints the title of each unread item that announces a manual step, one per line. It exits 1 when the feed cannot be read.
+- `inayos-before-update` prints each unread item that announces a manual step, with its date and link, and the command that reads it. It never changes the read mark. It always exits 0: a network error prints one line.
+- `inayos-before-update --titles` prints the title of each unread item that announces a manual step, one per line. It exits 1 when the feed cannot be read.
 
-The pacman hook `/etc/pacman.d/hooks/05-inayos-news.hook` runs `inayos-news --pacman` before every transaction that upgrades a package. It has no `AbortOnFail`, so the news never stops a transaction. pacman shows what it prints before the packages change.
+The pacman hook `/etc/pacman.d/hooks/05-inayos-before-update.hook` runs `inayos-before-update` before every transaction that upgrades a package. It has no `AbortOnFail`, so the news never stops a transaction. pacman shows what it prints before the packages change.
 
-The user unit `inayos-news-notify.service` starts with the graphical session. It runs `/usr/local/libexec/inayos-news-notify`, which shows a notification with the titles from `inayos-news --unread-manual` when there are any. The network often comes up after login, so while the feed cannot be read the script tries again every 30 seconds, for up to 10 minutes. Its Read button opens `inayos-news` in Ghostty, which marks the news read.
+The user unit `inayos-news-notify.service` starts with the graphical session. It runs `/usr/local/libexec/inayos-news-notify`, which shows a notification with the titles from `inayos-before-update --titles` when there are any. The network often comes up after login, so while the feed cannot be read the script tries again every 30 seconds, for up to 10 minutes. Its Read button opens `inayos-news` in Ghostty, which marks the news read.
 
 ## .pacnew files
 

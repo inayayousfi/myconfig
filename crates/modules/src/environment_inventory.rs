@@ -12,11 +12,11 @@ const INVENTORY_RUNTIMES: &str = ".\n\n## Development environment\n\n\
 - **Terminal tools**: ";
 const INVENTORY_AGENTS: &str = ".\n\
 - **Coding agents**: Claude Code, installed by Anthropic's installer in `~/.local/bin/claude` and updated by itself. Pi, installed globally by Bun in `~/.bun/bin/pi`. Antigravity's `agy`, installed by Google's installer in `~/.local/bin/agy` and updated by itself.\n\
-- **Updates**: `inayos update` (`update` in Zsh) updates the system's packages, the global Bun packages, the coding agents and Playwright's Chromium.\n\
+- **Updates**: `inayos-update` (`update` in Zsh) updates the system's packages, the global Bun packages, the coding agents and Playwright's Chromium.\n\
 - **Agent browser tools**: Playwright MCP.\n\
-- **Claude configuration**: `claude-config-helper` trusts projects, marks Claude's first-run setup as finished, lists or clears saved approvals, applies the MCP servers listed in `~/.config/claude-config-helper/mcp-servers.json`, and checks files for tokens, email addresses and home paths.\n";
+- **Claude configuration**: `inayos-before-claude` trusts the project of the current folder and marks Claude's first-run setup as finished; `cco` and `ccor` run it before they start Claude.\n";
 const INVENTORY_END: &str =
-    "\n`inayos verify` checks that the installed modules are still in place.\n";
+    "\n`inayos-setup verify` checks that the installed modules are still in place.\n";
 
 const DESKTOP_INVENTORY: &[&str] = &[
     "- **System settings**: zram swap as large as RAM, DNS through systemd-resolved, an open-file limit of 2097152, and the `ntsync` module for Wine and Proton.\n",
@@ -24,7 +24,7 @@ const DESKTOP_INVENTORY: &[&str] = &[
     "- **Terminal workspace**: the Herdr app (AUR `herdr-app-bin`) on herdr-core (`hc`), the background server that keeps terminals and agents running. `hc ls`, `hc attach` and `hc read` list, join and read them; the `herdr` agent skill teaches agents to use it. Its Lilas look lives in the `inayos` layout and the `lilas` theme under `~/.config/herdr-app`, with telemetry off. Each Herdr shell sends right-clicks to mouse-using programs; Shift+right-click opens Herdr's menu.\n",
     "- **Browser**: Helium from the AUR, whose zen layout, vertical tabs and home button the `helium` module keeps in its settings; close Helium before installing them.\n",
     "- **Math and documents**: TeX Live, Pandoc to turn Markdown into LaTeX and PDF, the SymPy calculator with NumPy and matplotlib (`math` opens it), `qalc` with gnuplot for plots, Lean through elan (`elan`, `lean`, `lake`), and Okular as the default PDF viewer. In Markdown and LaTeX files, Neovim shows formulas as images and puts its math keys behind `M`.\n",
-    "- **Games**: Steam, the Epic Games launcher, Heroic for GOG and Epic, and Lutris. ProtonPlus manages the Proton versions that Steam, Heroic, Lutris and `umu-run` share in `~/.local/share/Steam/compatibilitytools.d`, and `inayos update` updates its `Proton-GE Latest`.\n",
+    "- **Games**: Steam, the Epic Games launcher, Heroic for GOG and Epic, and Lutris. ProtonPlus manages the Proton versions that Steam, Heroic, Lutris and `umu-run` share in `~/.local/share/Steam/compatibilitytools.d`, and `inayos-update` updates its `Proton-GE Latest`.\n",
     "- **On-screen keyboard**: Axidev OSK with desktop and login-screen startup.\n",
     "- **Keyboard remapping**: Kanata keyboard remapping with a KDE tray profile selector.\n",
     "- **Dictation**: Handy offline push-to-talk dictation on Ctrl+Space.\n",

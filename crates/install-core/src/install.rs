@@ -38,7 +38,7 @@ pub struct Settings {
 
 impl Settings {
     /// Where the USB stick keeps the InayOS binary.
-    pub const SYSTEM_BINARY: &str = "/usr/local/lib/inayos/inayos";
+    pub const SYSTEM_BINARY: &str = "/usr/local/lib/inayos/inayos-setup";
     /// Where the USB stick keeps the local repository of the InayOS packages.
     pub const REPOSITORY: &str = "/usr/local/lib/inayos/repo";
 }
@@ -52,7 +52,7 @@ pub struct Installed {
     /// Where the new system keeps a copy of the recovery key, as that system sees it.
     pub recovery_key_file: Option<PathBuf>,
     /// Whether some comfort modules failed. The system works without them, and the
-    /// interface tells the user to run `inayos install` after the first login.
+    /// interface tells the user to run `inayos-setup install` after the first login.
     pub comfort_failed: bool,
 }
 

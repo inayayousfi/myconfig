@@ -25,7 +25,7 @@ pub const PREVIOUS: &str = "EFI/inayos/previous.efi";
 /// The kernel options mkinitcpio puts in the normal image.
 pub const KERNEL_CMDLINE: &str = "/etc/kernel/cmdline";
 /// Where the guard puts the normal image's initramfs while `lsinitcpio` lists it.
-const WORK_DIR: &str = "/run/inayos-guard";
+const WORK_DIR: &str = "/run/inayos-boot-guard";
 
 fn u16_at(bytes: &[u8], offset: usize) -> Option<usize> {
     Some(u16::from_le_bytes(bytes.get(offset..offset + 2)?.try_into().ok()?) as usize)
@@ -352,13 +352,13 @@ pub(crate) mod tests {
         ]);
         system.file("/efi/EFI/inayos/normal.efi", &uki);
         system.respond(
-            "lsinitcpio /run/inayos-guard/initrd.img",
+            "lsinitcpio /run/inayos-boot-guard/initrd.img",
             ok("usr/lib/modules/7.3.4-arch1-2/kernel/drivers/block/virtio_blk.ko.zst\n"),
         );
         let failures =
             normal_failures(&system, Path::new("/efi/EFI/inayos/normal.efi"), &volumes());
         assert_eq!(failures, Vec::<String>::new());
-        assert!(!system.exists(Path::new("/run/inayos-guard/initrd.img")));
+        assert!(!system.exists(Path::new("/run/inayos-boot-guard/initrd.img")));
     }
 
     #[test]
@@ -371,7 +371,7 @@ pub(crate) mod tests {
             (".initrd", b"cpio"),
         ]);
         system.file("/efi/EFI/inayos/normal.efi", &uki);
-        system.respond("lsinitcpio /run/inayos-guard/initrd.img", ok("usr/\n"));
+        system.respond("lsinitcpio /run/inayos-boot-guard/initrd.img", ok("usr/\n"));
         let failures =
             normal_failures(&system, Path::new("/efi/EFI/inayos/normal.efi"), &volumes());
         assert_eq!(

@@ -4,7 +4,7 @@
 # minutes while the feed cannot be read. Its "Read" button opens the news in a terminal,
 # which marks it read.
 tries=0
-until titles=$(/usr/bin/inayos-news --unread-manual); do
+until titles=$(/usr/bin/inayos-before-update --titles); do
   tries=$((tries + 1))
   [ "$tries" -lt 20 ] || exit 0
   sleep 30

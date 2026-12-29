@@ -158,7 +158,7 @@ mod tests {
         fake::{FakeHost, exit, ok},
     };
 
-    const BINARY: &str = "/usr/local/lib/inayos/inayos";
+    const BINARY: &str = "/usr/local/lib/inayos/inayos-setup";
     const LISTED: &str = "plasma-version:
 base: plasma-version
 media: base

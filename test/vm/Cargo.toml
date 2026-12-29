@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }
 inayos-interface = { path = "../../crates/interface" }
+inayos-system = { path = "../../crates/system" }
 regex = "1.13.1"
 serde_json = "1.0.151"
 sha2 = "0.10.9"

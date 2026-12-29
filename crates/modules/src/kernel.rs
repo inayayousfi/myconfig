@@ -10,25 +10,26 @@
 //! Only an installer-mode run puts it in place. A running system keeps the kernel it has.
 //!
 //! Only these packages come from CachyOS. Its repository comes last in `pacman.conf` and
-//! gives no system update, so every other package stays Arch's, and `inayos update` updates
+//! gives no system update, so every other package stays Arch's, and `inayos-update` updates
 //! these. The package of the signed systemd-boot needs one exact version of systemd, which
 //! Arch does not always have, so the module takes only the signed file out of it.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use embedded_dotfiles::KERNEL_ASSETS;
+use inayos_system::signed_kernel::{
+    NO_ESP, NVIDIA_DRIVER, REPOSITORY_CONFIG, REPOSITORY_NAME, SIGNED_LOADER, esp, signed_loader,
+};
 use xshell::cmd;
 
 use crate::{
-    Context, Footprint, Module, ModuleResult, Need, Package, Update,
-    boot_config::{esp, missing_kernel_options, set_kernel_options},
-    boot_loader::{SIGNED_LOADER, put_unsigned_loader, replace_loader, start_from},
+    Context, Footprint, Module, ModuleResult, Need, Package,
+    boot_config::{missing_kernel_options, set_kernel_options},
+    boot_loader::{put_unsigned_loader, start_from},
     encryption::encrypted_root,
     package_manager::read_repository,
     pacman_key::{keys_missing, trust_key},
     secure_boot::sign_start,
-    support::{
-        edit_system_file, read_system_bytes, read_system_file, verify_absent, verify_packages,
-    },
+    support::{edit_system_file, read_system_file, verify_absent, verify_packages},
 };
 
 pub enum Kernel {
@@ -41,27 +42,15 @@ impl Kernel {
 
 const PACKAGES: &[Package] = &[Package::LinuxCachyosEac, Package::CachyosEacSigningKey];
 const REPLACED: &[Package] = &[Package::Linux];
-/// What `inayos update` updates besides `NVIDIA_DRIVER`.
-const UPDATED: [&str; 2] = ["linux-cachyos-eac", "cachyos-eac-signing-key"];
-/// The NVIDIA driver for the signed kernel. Its module needs the exact version of
-/// `nvidia-utils` that CachyOS ships, so the three come from CachyOS together.
-pub(crate) const NVIDIA_DRIVER: [&str; 3] = [
-    "linux-cachyos-eac-nvidia-open",
-    "nvidia-utils",
-    "lib32-nvidia-utils",
-];
-/// The name of CachyOS's repository in pacman.
-pub(crate) const REPOSITORY_NAME: &str = "cachyos";
 /// The fingerprint of CachyOS's package key, which `KERNEL_ASSETS` holds.
 const KEY: &str = "882DCFE48E2051D48E2562ABF3B607488DB35A47";
 const PACMAN_CONF: &str = "/etc/pacman.conf";
-const REPOSITORY_CONFIG: &str = "/etc/pacman.d/inayos-cachyos.conf";
 const INCLUDE: &str = "Include = /etc/pacman.d/inayos-cachyos.conf";
 /// Without `Upgrade` in `Usage`, `pacman -Syu` takes nothing from the repository. A newer
 /// `nvidia-utils` from Arch would not fit the module, and `pacman -Syu` would then stop.
 const REPOSITORY: &str = "\
 # CachyOS's repository, written by the kernel module of InayOS for the signed kernel.
-# The NVIDIA driver of that kernel comes from CachyOS: `inayos update` updates it.
+# The NVIDIA driver of that kernel comes from CachyOS: `inayos-update` updates it.
 [options]
 IgnorePkg = nvidia-utils lib32-nvidia-utils
 
@@ -71,15 +60,10 @@ Usage = Sync Search Install
 Server = https://cdn77.cachyos.org/repo/$arch/$repo
 Server = https://mirror.cachyos.org/repo/$arch/$repo
 ";
-const LOADER_PACKAGE: &str = "cachyos/systemd-boot-cachyos-signed";
-/// The signed systemd-boot inside its package.
-const LOADER_IN_PACKAGE: &str = "usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed";
-const PACKAGE_CACHE: &str = "/var/cache/pacman/pkg";
 /// An encrypted system starts from a unified kernel image that the machine signs itself.
 const ENCRYPTED: &str = "a system without encryption";
 /// The choice is made once, in the InayOS installer.
 const NOT_CHOSEN: &str = "a system installed with the Gaming choice of the InayOS installer";
-const NO_ESP: &str = "an EFI system partition mounted at /efi";
 
 /// What the anti-cheats ask of the kernel, from CachyOS's `eac-setup`. Intel's IOMMU stays off
 /// without its option, which other processors ignore.
@@ -94,7 +78,7 @@ const OPTIONS: [&str; 6] = [
 
 /// Has the boot guard write the entries again for the kernel and options that are left.
 const WRITE_ENTRIES: &str =
-    "if [ -x /usr/bin/inayos-guard ]; then sudo /usr/bin/inayos-guard check-update; fi";
+    "if [ -x /usr/bin/inayos-boot-guard ]; then sudo /usr/bin/inayos-boot-guard check-update; fi";
 
 /// Whether this system starts the signed kernel.
 pub(crate) fn is_signed(ctx: &Context) -> ModuleResult<bool> {
@@ -115,46 +99,6 @@ fn with_include(conf: &str) -> String {
         "{}\n\n# The signed kernel, added by the kernel module of InayOS. It stays last.\n{INCLUDE}\n",
         conf.trim_end()
     )
-}
-
-/// Downloads the package of the signed systemd-boot without installing it, checks who
-/// signed it, and returns the signed file.
-fn signed_loader(ctx: &Context) -> ModuleResult<Vec<u8>> {
-    let sh = ctx.shell;
-    ctx.run(cmd!(
-        sh,
-        "sudo pacman -Sddw --noconfirm --noprogressbar {LOADER_PACKAGE}"
-    ))?;
-    let file = ctx.read(cmd!(sh, "pacman -Sddp --print-format %f {LOADER_PACKAGE}"))?;
-    let package = Path::new(PACKAGE_CACHE).join(file.trim());
-    let signature = PathBuf::from(format!("{}.sig", package.display()));
-    ctx.run(cmd!(sh, "sudo pacman-key --verify {signature} {package}"))?;
-    let loader = ctx.read_bytes(cmd!(sh, "sudo bsdtar -xOf {package} {LOADER_IN_PACKAGE}"))?;
-    if !loader.starts_with(b"MZ") {
-        return Err(format!("{} holds no systemd-boot", package.display()).into());
-    }
-    Ok(loader)
-}
-
-fn update(ctx: &Context) -> ModuleResult {
-    let sh = ctx.shell;
-    let mut targets = Vec::new();
-    for name in UPDATED.into_iter().chain(NVIDIA_DRIVER) {
-        if ctx.succeeds(cmd!(sh, "pacman -Qq {name}"))? {
-            targets.push(format!("{REPOSITORY_NAME}/{name}"));
-        }
-    }
-    ctx.run(cmd!(sh, "sudo pacman -S --needed --noconfirm {targets...}"))?;
-    let Some(esp) = esp(ctx)? else {
-        return Err(format!("{NO_ESP} was not found").into());
-    };
-    let path = esp.join(SIGNED_LOADER);
-    let loader = signed_loader(ctx)?;
-    let shown = path.to_str().ok_or("the boot loader's path is not UTF-8")?;
-    if read_system_bytes(ctx, shown)?.as_deref() == Some(loader.as_slice()) {
-        return Ok(());
-    }
-    replace_loader(ctx, &path, &loader)
 }
 
 /// Installs the signed kernel from CachyOS's repository.
@@ -251,7 +195,7 @@ impl Module for Kernel {
     fn remove(&self, ctx: &Context) -> ModuleResult {
         let driver = NVIDIA_DRIVER[0];
         if ctx.succeeds(cmd!(ctx.shell, "pacman -Qq {driver}"))? {
-            return Err(format!("{driver} works only with the signed kernel, and would block the updates of the system without it. Run `inayos remove kernel drivers`, then `inayos install drivers`; nothing was removed").into());
+            return Err(format!("{driver} works only with the signed kernel, and would block the updates of the system without it. Run `inayos-setup remove kernel drivers`, then `inayos-setup install drivers`; nothing was removed").into());
         }
         let manager = ctx.packages();
         for (_, spec) in ctx.specs(REPLACED)? {
@@ -267,15 +211,5 @@ impl Module for Kernel {
             start_from(ctx, esp, &loader)?;
         }
         Ok(())
-    }
-
-    fn updates(&self, ctx: &Context) -> ModuleResult<Vec<Update>> {
-        if !is_signed(ctx)? || read_system_file(ctx, REPOSITORY_CONFIG)?.is_none() {
-            return Ok(Vec::new());
-        }
-        Ok(vec![Update {
-            name: "signed kernel",
-            run: update,
-        }])
     }
 }

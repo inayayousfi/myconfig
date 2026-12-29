@@ -1,5 +1,5 @@
 //! The steps of the rollback scenarios: a snapshot, changes after it, the rollback to it from
-//! the USB stick's repair workspace with `inayos-installer rollback`, and the checks of the
+//! the USB stick's repair workspace with `inayos-rollback`, and the checks of the
 //! system that boots afterwards.
 
 use std::fs;
@@ -16,7 +16,7 @@ const SYSTEM_MARKER: &str = "/inayos-rollback-marker";
 /// A file in the home folder that the rollback must keep, since home is not in a snapshot.
 const HOME_MARKER: &str = "inayos-rollback-home";
 const HOME_MARKER_TEXT: &str = "kept across the rollback";
-/// The log that `inayos-installer rollback` writes by default.
+/// The log that `inayos-rollback` writes by default.
 const ROLLBACK_LOG: &str = "/var/log/inayos-rollback.log";
 /// Where the live system keeps the recovery key of the encrypted disk for the rollback.
 const LIVE_RECOVERY_KEY: &str = "/root/inayos-recovery-key.txt";
@@ -28,7 +28,7 @@ const INSTALLED_VARS: &str = "installed-vars.fd";
 /// encrypted disk opens with the recovery key in `recovery_key`, because the stick boots with
 /// other Secure Boot measurements than the ones the TPM sealed the keys to.
 fn rollback_command(snapshot: u32, recovery_key: Option<&str>) -> String {
-    let mut command = format!("inayos-installer rollback --snapshot {snapshot} --yes");
+    let mut command = format!("inayos-rollback --snapshot {snapshot} --yes");
     if let Some(file) = recovery_key {
         command.push_str(&format!(" --recovery-key-file {file}"));
     }

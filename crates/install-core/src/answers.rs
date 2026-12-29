@@ -1,13 +1,6 @@
 //! The answers file: every choice the installer needs, read from TOML and checked before
 //! anything on the machine changes.
-use std::{
-    collections::BTreeMap,
-    fmt,
-    fs::{self, OpenOptions},
-    io::Write as _,
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
-    path::Path,
-};
+use std::{collections::BTreeMap, fmt, path::Path};
 
 use serde::{Deserialize, Serialize};
 
@@ -157,12 +150,6 @@ pub enum AnswersError {
         #[source]
         error: std::io::Error,
     },
-    #[error("could not write the answers file {path}: {error}")]
-    Write {
-        path: String,
-        #[source]
-        error: std::io::Error,
-    },
     #[error("the answers file is not valid: {0}")]
     Syntax(#[from] toml::de::Error),
     #[error("{field} is invalid: {reason}")]
@@ -199,31 +186,6 @@ impl Answers {
     /// built itself.
     pub fn check(&self) -> Result<(), AnswersError> {
         RawAnswers::from(self).check().map(|_| ())
-    }
-
-    /// The TOML text of an answers file that `Answers::parse` reads back as these answers.
-    /// It holds the passwords in clear text.
-    pub fn to_toml(&self) -> String {
-        toml::to_string(&RawAnswers::from(self)).expect("the answers always serialize to TOML")
-    }
-
-    /// Writes `to_toml` to `path`, readable and writable by its owner only because it holds
-    /// the passwords. Replaces a file already there.
-    pub fn write(&self, path: &Path) -> Result<(), AnswersError> {
-        let failed = |error| AnswersError::Write {
-            path: path.display().to_string(),
-            error,
-        };
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(failed)?;
-        // The mode of `open` only applies to a new file.
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(failed)?;
-        file.write_all(self.to_toml().as_bytes()).map_err(failed)
     }
 }
 
@@ -933,7 +895,7 @@ skip = ["login"]
     }
 
     #[test]
-    fn the_toml_text_reads_back_as_the_same_answers() {
+    fn checking_the_answers_of_the_screens_loses_nothing() {
         let shrink = with_disk(
             "choice = \"shrink-ext4-keep-home\"\ndevice = \"/dev/nvme0n1\"\nsystem_size_gib = 40\n\
              efi_partition = \"/dev/nvme0n1p1\"\nhome_partition = \"/dev/nvme0n1p2\"",
@@ -945,24 +907,11 @@ skip = ["login"]
         let open_wifi = FULL.replace("wifi_password = \"secret\"\n", "");
         for text in [FULL, &shrink, &reinstall, &open_wifi] {
             let answers = Answers::parse(text).unwrap();
-            assert_eq!(Answers::parse(&answers.to_toml()).unwrap(), answers);
+            assert_eq!(
+                Answers::parse(&toml::to_string(&RawAnswers::from(&answers)).unwrap()).unwrap(),
+                answers
+            );
         }
-    }
-
-    #[test]
-    fn a_written_file_reads_back_and_only_its_owner_can_read_it() {
-        let folder = std::env::temp_dir().join(format!("inayos-answers-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let path = folder.join("answers.toml");
-        fs::write(&path, "old").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-        let answers = Answers::parse(FULL).unwrap();
-        answers.write(&path).unwrap();
-        let read = Answers::read(&path);
-        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(read.unwrap(), answers);
-        assert_eq!(mode, 0o600);
     }
 
     #[test]

@@ -151,14 +151,74 @@ fn a_crlf_checkout_still_gets_lf_dotfiles() {
     );
 }
 
+/// What `text`, a JSON file, holds that must stay out of a public repository: the kind of
+/// each find.
+fn personal_data(text: &str) -> Vec<&'static str> {
+    fn secret_fields(
+        secret: &regex::Regex,
+        value: &serde_json::Value,
+        found: &mut Vec<&'static str>,
+    ) {
+        match value {
+            serde_json::Value::Object(fields) => {
+                for (key, value) in fields {
+                    if secret.is_match(key) && value.as_str().is_some_and(|text| !text.is_empty()) {
+                        found.push("secret field");
+                    }
+                    secret_fields(secret, value, found);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                items
+                    .iter()
+                    .for_each(|item| secret_fields(secret, item, found));
+            }
+            _ => {}
+        }
+    }
+    let mut found: Vec<_> = [
+        (
+            "token",
+            r"sk-ant-|ghp_|github_pat_|xox[abp]-|AKIA[0-9A-Z]{16}|Bearer\s+\S|eyJ[\w-]{10,}\.[\w-]{10,}",
+        ),
+        ("email address", r"[\w.+-]+@[\w-]+\.[\w.-]+"),
+        (
+            "home path",
+            r#"/home/[^/\s"]+|/Users/[^/\s"]+|[A-Za-z]:(\\\\|\\|/)Users(\\\\|\\|/)[^\\/\s"]+"#,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, pattern)| regex::Regex::new(pattern).unwrap().is_match(text))
+    .map(|(kind, _)| kind)
+    .collect();
+    if let Ok(value) = serde_json::from_str(text) {
+        let secret =
+            regex::Regex::new(r"(?i)token|secret|password|passwd|api[_-]?key|authorization")
+                .unwrap();
+        secret_fields(&secret, &value, &mut found);
+    }
+    found
+}
+
 #[test]
 fn the_tracked_claude_config_holds_no_personal_data() {
-    let ai = dotfiles().join("ai");
-    run(Command::new("python3")
-        .arg(ai.join(".local/bin/claude-config-helper"))
-        .arg("check")
-        .arg(ai.join(".claude/settings.json"))
-        .arg(ai.join(".config/claude-config-helper/mcp-servers.json")));
+    for file in [
+        "ai/.claude/settings.json",
+        "assets/agent-config/mcp-servers.json",
+    ] {
+        assert_eq!(
+            personal_data(&text(dotfiles().join(file))),
+            Vec::<&str>::new(),
+            "{file}"
+        );
+    }
+    assert_eq!(
+        personal_data(
+            r#"{"env": {"API_TOKEN": "value"}, "owner": "someone@example.com",
+                "command": "/home/someone/bin/tool", "header": "Authorization: Bearer abc"}"#
+        ),
+        ["token", "email address", "home path", "secret field"]
+    );
 }
 
 /// Reads a skill header with a strict YAML parser, as Pi does, and checks its keys.

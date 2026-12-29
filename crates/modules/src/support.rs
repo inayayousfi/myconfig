@@ -6,7 +6,12 @@ use std::{
 
 use xshell::cmd;
 
-use crate::{Context, ModuleResult, Setting, context::temporary_path};
+pub(crate) use inayos_system::{
+    agent_tool_path, config_home, install_system_file, read_system_bytes, read_system_file,
+    temporary_path,
+};
+
+use crate::{Context, ModuleResult, Setting};
 
 pub(crate) fn require_file(path: &Path) -> ModuleResult {
     if !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
@@ -27,7 +32,7 @@ pub(crate) fn require_executable(path: &Path) -> ModuleResult {
     Ok(())
 }
 
-pub(crate) fn verify_packages(ctx: &Context, packages: &[crate::Package]) -> ModuleResult {
+pub fn verify_packages(ctx: &Context, packages: &[crate::Package]) -> ModuleResult {
     for (package, spec) in ctx.specs(packages)? {
         if !ctx.packages().installed(ctx, spec)? {
             return Err(format!("package {} ({package:?}) is not installed", spec.name).into());
@@ -57,7 +62,7 @@ pub(crate) fn require_programs(ctx: &Context, programs: &[&str]) -> ModuleResult
 }
 
 /// Runs `action` with a new temporary directory, then deletes it.
-pub(crate) fn with_temporary_directory<T>(
+pub fn with_temporary_directory<T>(
     purpose: &str,
     action: impl FnOnce(&Path) -> ModuleResult<T>,
 ) -> ModuleResult<T> {
@@ -167,18 +172,6 @@ pub(crate) fn verify_input_access(ctx: &Context, owner: &str) -> ModuleResult {
     Ok(())
 }
 
-/// Extends PATH with `~/.local/bin` and Bun's global directory for agent tools.
-pub(crate) fn agent_tool_path(ctx: &Context) -> ModuleResult<std::ffi::OsString> {
-    let bun = ctx.home.join(".bun");
-    Ok(std::env::join_paths(
-        [ctx.home.join(".local/bin"), bun.join("bin")]
-            .into_iter()
-            .chain(std::env::split_paths(
-                &ctx.shell.var_os("PATH").ok_or("PATH is unset")?,
-            )),
-    )?)
-}
-
 pub(crate) fn user_runtime_directory(ctx: &Context) -> ModuleResult<PathBuf> {
     Ok(match ctx.shell.var_os("XDG_RUNTIME_DIR") {
         Some(value) if !value.is_empty() => PathBuf::from(value),
@@ -186,132 +179,8 @@ pub(crate) fn user_runtime_directory(ctx: &Context) -> ModuleResult<PathBuf> {
     })
 }
 
-/// The folder that holds the user's configuration files, as KDE and GTK programs find it.
-pub(crate) fn config_home(ctx: &Context) -> PathBuf {
-    ctx.shell
-        .var_os("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| ctx.home.join(".config"))
-}
-
-pub(crate) fn powershell_7(ctx: &Context) -> ModuleResult<PathBuf> {
-    if let Ok(program) = ctx.find_program("pwsh.exe") {
-        return Ok(program);
-    }
-    let program_files = ctx
-        .shell
-        .var_os("ProgramFiles")
-        .ok_or("PowerShell 7 is not on PATH and ProgramFiles is unset")?;
-    let program = Path::new(&program_files).join("PowerShell/7/pwsh.exe");
-    if !program.is_file() {
-        return Err("PowerShell 7 was not found after installation".into());
-    }
-    Ok(program)
-}
-
-/// Runs a PowerShell 7 command and returns its output.
-pub(crate) fn powershell(ctx: &Context, command: &str) -> ModuleResult<String> {
-    let pwsh = powershell_7(ctx)?;
-    ctx.read(cmd!(ctx.shell, "{pwsh} -NoProfile -Command {command}"))
-}
-
-/// `text` as a single-quoted PowerShell string, which expands nothing.
-pub(crate) fn powershell_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
-}
-
-/// Whether this process has Windows administrator rights.
-pub fn is_administrator(ctx: &Context) -> ModuleResult<bool> {
-    let command = "$identity = [Security.Principal.WindowsIdentity]::GetCurrent(); $principal = [Security.Principal.WindowsPrincipal]::new($identity); $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)";
-    Ok(powershell(ctx, command)?.trim() == "True")
-}
-
-/// Starts this program again as administrator in a window of its own, with `arguments`, and
-/// waits for it. Windows asks for permission once, for everything the program then does.
-pub fn restart_elevated(ctx: &Context, arguments: &[&str]) -> ModuleResult {
-    // `Start-Process -Wait` would also wait for the programs that an installer leaves open.
-    // Windows PowerShell runs this, so that PowerShell 7 can be updated meanwhile.
-    let script = "try { $process = Start-Process -FilePath $env:INAYOS_PROGRAM -Verb RunAs -ArgumentList $env:INAYOS_ARGUMENTS -PassThru -ErrorAction Stop } catch { 'refused'; exit 1 }; $null = $process.Handle; $process.WaitForExit(); exit $process.ExitCode";
-    let (succeeded, output) = ctx.read_unchecked(
-        cmd!(
-            ctx.shell,
-            "powershell.exe -NoLogo -NoProfile -NonInteractive -Command {script}"
-        )
-        .env("INAYOS_PROGRAM", std::env::current_exe()?)
-        .env("INAYOS_ARGUMENTS", arguments.join(" ")),
-    )?;
-    if succeeded {
-        Ok(())
-    } else if output.trim() == "refused" {
-        Err("Windows did not give administrator rights, so nothing was updated".into())
-    } else {
-        Err("some updates failed; the administrator window named them".into())
-    }
-}
-
-/// Runs a PowerShell 7 script as administrator through the system's elevation prompt,
-/// waits for it, and fails when it exits nonzero. An elevated process does not inherit
-/// this one's environment, so the script carries its data inside, quoted with
-/// `powershell_quote`. It travels encoded, so no quoting of the command line applies.
-pub(crate) fn run_elevated(ctx: &Context, script: &str) -> ModuleResult {
-    let pwsh = powershell_7(ctx)?;
-    let elevate = "$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(\"`$ErrorActionPreference = 'Stop'`n\" + $env:INAYOS_ELEVATED_SCRIPT)); $process = Start-Process -FilePath $env:INAYOS_PWSH -Verb RunAs -ArgumentList '-NoLogo', '-NoProfile', '-EncodedCommand', $encoded -Wait -PassThru -ErrorAction Stop; if ($process.ExitCode -ne 0) { throw \"The elevated step exited with code $($process.ExitCode)\" }";
-    ctx.run(
-        cmd!(ctx.shell, "{pwsh} -NoProfile -Command {elevate}")
-            .env("INAYOS_ELEVATED_SCRIPT", script)
-            .env("INAYOS_PWSH", &pwsh),
-    )
-}
-
-pub(crate) fn startup_directory(ctx: &Context) -> ModuleResult<PathBuf> {
-    let startup = powershell(ctx, "[Environment]::GetFolderPath('Startup')")?;
-    if startup.is_empty() {
-        return Err("Windows Startup directory is unavailable".into());
-    }
-    Ok(PathBuf::from(startup))
-}
-
-/// A shortcut in the Startup folder, which Windows opens at logon.
-pub(crate) struct StartupShortcut<'a> {
-    /// The file name in the Startup folder, ending in `.lnk`.
-    pub name: &'a str,
-    pub target: &'a Path,
-    pub arguments: &'a str,
-    pub working_directory: &'a Path,
-    pub description: &'a str,
-    /// Opens the target's window minimized.
-    pub minimized: bool,
-}
-
-/// Writes `shortcut` after recording what its path held, and checks that Windows saved
-/// its target and arguments.
-pub(crate) fn write_startup_shortcut(ctx: &Context, shortcut: &StartupShortcut) -> ModuleResult {
-    let path = startup_directory(ctx)?.join(shortcut.name);
-    ctx.record_path(&path)?;
-    // A saved shortcut holds backslashes, and the script compares it with this path.
-    let target = shortcut.target.display().to_string().replace('/', "\\");
-    let pwsh = powershell_7(ctx)?;
-    let script = "$ErrorActionPreference = 'Stop'; $shell = New-Object -ComObject WScript.Shell; $link = $shell.CreateShortcut($env:INAYOS_SHORTCUT); $link.TargetPath = $env:INAYOS_SHORTCUT_TARGET; $link.Arguments = $env:INAYOS_SHORTCUT_ARGUMENTS; $link.WorkingDirectory = $env:INAYOS_SHORTCUT_DIRECTORY; $link.Description = $env:INAYOS_SHORTCUT_DESCRIPTION; $link.WindowStyle = [int]$env:INAYOS_SHORTCUT_WINDOW; $link.Save(); $saved = $shell.CreateShortcut($env:INAYOS_SHORTCUT); if ($saved.TargetPath -ine $env:INAYOS_SHORTCUT_TARGET -or $saved.Arguments -cne $env:INAYOS_SHORTCUT_ARGUMENTS) { throw 'The saved shortcut does not match its target' }";
-    // WScript.Shell window styles: 1 opens normally, 7 opens minimized.
-    let window = if shortcut.minimized { "7" } else { "1" };
-    ctx.run(
-        cmd!(ctx.shell, "{pwsh} -NoProfile -Command {script}")
-            .env("INAYOS_SHORTCUT", &path)
-            .env("INAYOS_SHORTCUT_TARGET", &target)
-            .env("INAYOS_SHORTCUT_ARGUMENTS", shortcut.arguments)
-            .env("INAYOS_SHORTCUT_DIRECTORY", shortcut.working_directory)
-            .env("INAYOS_SHORTCUT_DESCRIPTION", shortcut.description)
-            .env("INAYOS_SHORTCUT_WINDOW", window),
-    )?;
-    if !path.is_file() {
-        return Err(format!("the startup shortcut {} was not created", path.display()).into());
-    }
-    Ok(())
-}
-
 /// Writes the files of an embedded directory under `destination`, recording each one.
-pub(crate) fn copy_embedded(
+pub fn copy_embedded(
     ctx: &Context,
     files: Vec<&typed_fs_rs::EmbeddedFile>,
     source: &Path,
@@ -327,7 +196,7 @@ pub(crate) fn copy_embedded(
 }
 
 /// Checks that each embedded file under `source` has the same contents under `destination`.
-pub(crate) fn verify_embedded(
+pub fn verify_embedded(
     files: Vec<&typed_fs_rs::EmbeddedFile>,
     source: &Path,
     destination: &Path,
@@ -384,37 +253,6 @@ pub(crate) fn set_default_application(
         ctx.set(setting, entry)?;
     }
     Ok(())
-}
-
-/// A root-owned file's contents, or `None` when it does not exist.
-pub(crate) fn read_system_file(ctx: &Context, path: &str) -> ModuleResult<Option<String>> {
-    read_system_bytes(ctx, path)?
-        .map(|bytes| Ok(String::from_utf8(bytes)?))
-        .transpose()
-}
-
-/// Reads a root-owned file that may hold binary data, or `None` when it is missing.
-pub(crate) fn read_system_bytes(ctx: &Context, path: &str) -> ModuleResult<Option<Vec<u8>>> {
-    if !ctx.succeeds(cmd!(ctx.shell, "sudo test -f {path}"))? {
-        return Ok(None);
-    }
-    Ok(Some(ctx.read_bytes(cmd!(ctx.shell, "sudo cat {path}"))?))
-}
-
-/// Replaces a root-owned file with `sudo install`, without recording it. The callers
-/// record the change themselves or undo a recorded one.
-pub(crate) fn install_system_file(
-    ctx: &Context,
-    path: &Path,
-    contents: &[u8],
-    mode: &str,
-) -> ModuleResult {
-    let staged = temporary_path("system-file");
-    fs::write(&staged, contents)?;
-    let result = ctx.run(cmd!(ctx.shell, "sudo install -m {mode} {staged} {path}"));
-    let cleanup = fs::remove_file(&staged);
-    result?;
-    Ok(cleanup?)
 }
 
 /// Replaces a root-owned file when `edit` changes it, and reports whether it did.

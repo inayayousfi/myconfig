@@ -22,7 +22,7 @@ assign [app_id="^org\.inayos\.repair$"] workspace $repair
 bindsym $mod+1 workspace $installer
 bindsym $mod+2 workspace $repair
 # Starts the installer's screens again when none run, for example after they closed.
-bindsym $mod+i exec pgrep -x -f /usr/local/bin/inayos-installer >/dev/null || swaymsg 'workspace $installer; exec $start_installer'
+bindsym $mod+i exec pgrep -x -f /usr/local/bin/inayos-installer-iso >/dev/null || swaymsg 'workspace $installer; exec $start_installer'
 bindsym $mod+Return exec $term
 bindsym $mod+b exec epiphany https://wiki.archlinux.org
 # The coding agents open in a terminal in the home folder and ask to log in on first start.

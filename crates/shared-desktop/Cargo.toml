@@ -1,0 +1,9 @@
+[package]
+name = "inayos-shared-desktop"
+version.workspace = true
+edition = "2024"
+
+[dependencies]
+inayos-system = { path = "../system" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"

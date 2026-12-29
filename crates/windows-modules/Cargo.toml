@@ -1,0 +1,18 @@
+[package]
+name = "inayos-windows-modules"
+version.workspace = true
+edition = "2024"
+
+[dependencies]
+embedded-dotfiles = { path = "../embedded-dotfiles" }
+inayos-modules = { path = "../modules" }
+inayos-shared-desktop = { path = "../shared-desktop" }
+inayos-system = { path = "../system" }
+inayos-utils = { path = "../utils" }
+package-catalog = { path = "../package-catalog" }
+serde_json = "1.0.151"
+typed-fs-rs = { path = "../typed-fs-rs" }
+xshell = "0.2.7"
+
+[dev-dependencies]
+inayos-modules = { path = "../modules", features = ["testing"] }

@@ -18,13 +18,19 @@ const TRUSTED: &str = "packaging/inayos-keyring/inayos-trusted";
 const PLACEHOLDER: &str = "INAYOS-PLACEHOLDER";
 /// The repository's database, which names the repository `inayos`.
 pub const DATABASE: &str = "inayos.db.tar.zst";
-/// Each program of the `inayos` package: the binary cargo builds, and its name in the package.
-const PROGRAMS: [(&str, &str); 5] = [
-    ("inayos-arch-desktop", "inayos"),
-    ("inayos-guard", "inayos-guard"),
-    ("inayos-news", "inayos-news"),
-    ("inayos-battery", "inayos-battery"),
-    ("inayos-multi-boot", "inayos-multi-boot"),
+/// The programs of the `inayos` package, which its PKGBUILD names too.
+const PROGRAMS: [&str; 11] = [
+    "inayos-setup",
+    "inayos-update",
+    "inayos-news",
+    "inayos-recovery-key",
+    "inayos-before-update",
+    "inayos-before-firmware-update",
+    "inayos-before-claude",
+    "inayos-boot-guard",
+    "inayos-wait-for-screen",
+    "inayos-low-battery",
+    "inayos-multi-boot",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -71,12 +77,12 @@ pub fn build_repository(
     for path in [&programs, &build, &folder] {
         fs::create_dir_all(path).map_err(io(path))?;
     }
-    for (executable, name) in PROGRAMS {
+    for executable in PROGRAMS {
         let binary = binaries
             .iter()
             .find(|binary| binary.executable == executable)
             .ok_or(PackageError::NoBinary(executable))?;
-        let staged = programs.join(name);
+        let staged = programs.join(executable);
         fs::copy(&binary.local, &staged).map_err(io(&staged))?;
     }
 

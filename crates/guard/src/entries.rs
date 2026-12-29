@@ -102,7 +102,7 @@ fn from_top(path: &Path) -> String {
 /// previous system.
 pub fn render(name: &str, title: &str, version: Option<u32>, starts: &Starts) -> String {
     let mut text = format!(
-        "# Written by inayos-guard after each change to the boot files.\ntitle {}\nsort-key 0-{name}\n",
+        "# Written by inayos-boot-guard after each change to the boot files.\ntitle {}\nsort-key 0-{name}\n",
         title.replace('\n', " ")
     );
     if let Some(number) = version {

@@ -21,23 +21,27 @@ jobs:
       - name: Prepare static Linux target
         run: |
           sudo apt-get update
-          sudo apt-get install -y musl-tools stow imagemagick jq
+          sudo apt-get install -y musl-tools stow imagemagick jq zsh
           rustup target add x86_64-unknown-linux-musl
 
       # The CI workflow runs repository-tests, which need many more programs.
       - name: Test Rust workspace
         run: cargo test --workspace --locked --exclude repository-tests
 
-      - name: Build Linux installers
+      # Arch gets its programs from the inayos package, which build-packages makes.
+      - name: Build the WSL and Ubuntu archives
         run: |
-          cargo build --release --locked --target x86_64-unknown-linux-musl \
-            -p inayos-arch-desktop -p inayos-arch-wsl -p inayos-ubuntu-devbox
           mkdir -p release-assets
-          for platform in arch-desktop arch-wsl ubuntu-devbox; do
-            asset="inayos-${platform}-x86_64-unknown-linux-musl"
-            cp "target/x86_64-unknown-linux-musl/release/inayos-${platform}" "release-assets/$asset"
+          archive() {
+            asset="inayos-$1-x86_64.tar.gz"
+            shift
+            cargo build --release --locked --target x86_64-unknown-linux-musl "${@/#/--package=}"
+            tar -czf "release-assets/$asset" --owner=0 --group=0 \
+              -C target/x86_64-unknown-linux-musl/release "$@"
             (cd release-assets && sha256sum "$asset" > "$asset.sha256")
-          done
+          }
+          archive wsl inayos-wsl-setup inayos-update inayos-before-claude
+          archive ubuntu inayos-ubuntu-setup inayos-ubuntu-update inayos-before-claude
 
       - name: Upload Linux installers
         uses: actions/upload-artifact@v4
@@ -90,16 +94,17 @@ jobs:
         shell: pwsh
         run: cargo test --workspace --locked --exclude repository-tests
 
-      - name: Build Windows installer
+      - name: Build the Windows archive
         shell: pwsh
         env:
           INAYOS_RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
           INAYOS_RELEASE_BASE: ${{ github.server_url }}/${{ github.repository }}/releases/download
         run: |
-          cargo build --release --locked -p inayos-windows
+          cargo build --release --locked -p inayos-windows-setup -p inayos-windows-update -p inayos-windows-shared-desktop
           New-Item -ItemType Directory -Path release-assets | Out-Null
-          $asset = "inayos-windows-x86_64-pc-windows-msvc.exe"
-          Copy-Item "target/release/inayos-windows.exe" "release-assets/$asset"
+          $asset = "inayos-windows-x86_64.zip"
+          $programs = "setup", "update", "shared-desktop" | ForEach-Object { "target/release/inayos-windows-$_.exe" }
+          Compress-Archive -LiteralPath $programs -DestinationPath "release-assets/$asset"
           $hash = (Get-FileHash "release-assets/$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $asset" | Set-Content -Encoding ascii "release-assets/$asset.sha256"
 
@@ -159,6 +164,10 @@ jobs:
           done
           gpgconf --kill all
           rm -rf "$GNUPGHOME"
+          # install.sh downloads the package under a name without the version.
+          asset=inayos-arch-x86_64.pkg.tar.zst
+          cp inayos-[0-9]*.pkg.tar.zst "$asset"
+          sha256sum "$asset" > "$asset.sha256"
 
       - name: Upload the repository
         uses: actions/upload-artifact@v4

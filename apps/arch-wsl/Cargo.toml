@@ -1,8 +1,0 @@
-[package]
-name = "inayos-arch-wsl"
-version.workspace = true
-edition = "2024"
-
-[dependencies]
-inayos-interface = { path = "../../crates/interface" }
-inayos-modules = { path = "../../crates/modules" }

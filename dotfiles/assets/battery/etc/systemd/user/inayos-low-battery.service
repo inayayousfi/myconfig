@@ -1,0 +1,13 @@
+# InayOS battery: repeated notifications while the battery is low and nothing charges it.
+[Unit]
+Description=Repeated notifications of a low battery
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/inayos-low-battery
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=graphical-session.target

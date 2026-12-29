@@ -1,0 +1,16 @@
+# InayOS boot guard: confirms a changed system once its login screen or a desktop is up, so
+# systemd-boot keeps starting it. Without a screen, the machine restarts, which uses up one
+# of its tries. The variable exists only while systemd-boot counts the tries of this start.
+[Unit]
+Description=Confirm that the changed system works
+ConditionPathExists=/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+Before=boot-complete.target
+FailureAction=reboot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/inayos-wait-for-screen
+
+[Install]
+RequiredBy=boot-complete.target

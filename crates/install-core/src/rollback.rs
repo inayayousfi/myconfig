@@ -122,7 +122,7 @@ pub enum RollbackError {
     /// again.
     #[error(
         "{error}; the rollback was undone, but writing the start of the system again failed: \
-         {undo}. If the system does not start, run `inayos-guard check-update --changed` in a chroot of it"
+         {undo}. If the system does not start, run `inayos-boot-guard check-update --changed` in a chroot of it"
     )]
     EntryLost { error: String, undo: Box<Error> },
     /// The new boot image is built but not signed, so Secure Boot refuses it.

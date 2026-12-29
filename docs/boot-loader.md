@@ -27,7 +27,7 @@ A failed start uses up its try only when the machine restarts. Each way to fail 
 - the kernel option `panic=15`: the kernel crashes.
 - the kernel option `systemd.crash_action=reboot`: systemd crashes.
 - `inayos-restart-failed-start.service`: the system lands in emergency mode, in the initramfs or after it. The mkinitcpio hook `inayos-restart` puts the unit in the initramfs.
-- `inayos-guard-confirm.service` of the `boot-guard` module: no login screen comes up.
+- `inayos-boot-guard-confirm.service` of the `boot-guard` module: no login screen comes up.
 
 The two units act only while systemd-boot counts the tries of the start. A system that already worked, or that has no previous system to start instead, stays in emergency mode, where it can be repaired.
 

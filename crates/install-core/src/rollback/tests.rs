@@ -8,7 +8,7 @@ const TPM_HOME: &str = "cryptsetup open --readonly --token-only --token-type sys
                         /dev/vda3 inayos-rollback-home";
 const MKINITCPIO: &str = "arch-chroot /run/inayos-rollback/root mkinitcpio -P";
 const GUARD: &str =
-    "arch-chroot /run/inayos-rollback/root /usr/bin/inayos-guard check-update --changed";
+    "arch-chroot /run/inayos-rollback/root /usr/bin/inayos-boot-guard check-update --changed";
 const SNAPSHOT: &str = "btrfs subvolume snapshot /run/inayos-rollback/top/@snapshots/7/snapshot \
                         /run/inayos-rollback/top/@";
 

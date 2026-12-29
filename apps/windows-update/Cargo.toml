@@ -1,0 +1,11 @@
+[package]
+name = "inayos-windows-update"
+version.workspace = true
+edition = "2024"
+
+[dependencies]
+clap = { version = "4.6.7", features = ["derive"] }
+inayos-shared-desktop = { path = "../../crates/shared-desktop" }
+inayos-system = { path = "../../crates/system" }
+inayos-update-core = { path = "../../crates/update" }
+xshell = "0.2.7"

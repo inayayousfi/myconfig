@@ -17,11 +17,11 @@ InayOS names the whole project: the repository, the command (`inayos`), the crat
 
 ## Base system
 
-- **Plain Arch repositories only.** No CachyOS repository and no CachyOS package.
+- **Plain Arch repositories**, except for the signed kernel. Only that kernel, its systemd-boot, its certificate and its NVIDIA driver come from CachyOS, and `pacman -Syu` takes nothing else from there (`docs/kernel.md`).
   - On the current CachyOS laptop, 1,049 of 1,408 installed packages were CachyOS rebuilds of Arch packages. CachyOS repositories are listed before Arch's in `/etc/pacman.conf`, so their copy wins.
   - CachyOS gives some packages a higher epoch, so they win even when older than Arch's. `mesa` 26.2.6 won over Arch's 26.2.7, and `glibc` and `vulkan-radeon` lagged the same way.
   - CachyOS also ships AUR programs in its own repository (`vscodium`, `paru`, `oh-my-zsh-git`, `zsh-theme-powerlevel10k`, `helium-browser-bin`). paru prefers the repository copy, so AUR updates did not arrive until CachyOS repackaged them. InayOS takes them from the AUR.
-- **Kernel:** Arch's stock `linux`. No `linux-lts`: the fallback is the snapshot entry described under "Boot guard".
+- **Kernel:** one kernel per machine. For games with an anti-cheat it is CachyOS's signed `linux-cachyos-eac`, which does not hibernate. Otherwise it is Arch's stock `linux`. No second kernel: the fallback is the previous system described under "Boot guard".
 - **Settings taken over from `cachyos-settings`**, each owned by an InayOS module:
   - zram swap: zstd, as large as RAM, swap priority 100.
   - A swap file on the ext4 home partition, as large as RAM, used only to hibernate. It is built with hibernation in step 6, because its resume options depend on the boot chain and encryption.
@@ -40,19 +40,19 @@ The default layout on a whole disk:
 
 | Partition | Filesystem | Content |
 | --- | --- | --- |
-| EFI system partition, 2 GB | FAT32 | rEFInd, its drivers, and the signed boot images when the system is encrypted |
+| EFI system partition, 2 GB | FAT32 | systemd-boot, and the kernels and initramfs images of the current and the previous system |
 | System, 150 GB by default | Btrfs | The system, snapshotted by snapper |
 | Home, the rest | ext4 | `/home` and the hibernation swap file |
 
 - The system size is a default the disk screen lets the user change with a slider and presets.
 - The Btrfs partition has separate subvolumes for the root, the snapshots, `/var/cache`, `/var/log` and `/var/lib/docker`. The last three stay out of the snapshots and stop container images and logs from filling them.
-- Without encryption, `/boot` lives inside the Btrfs root subvolume. rEFInd reads it with its Btrfs driver, so every snapshot contains the kernel that matches its modules.
+- Without encryption, `/boot` lives inside the Btrfs root subvolume. Every snapshot contains the kernel that matches its modules, and the boot guard copies what the machine starts to the EFI system partition.
 - Home on its own ext4 partition lets a reinstall format the system and leave home untouched.
 
 ### Disk choices in the installer
 
 1. **Wipe one whole disk** with the default layout.
-2. **Install next to Windows.** The installer shrinks the Windows NTFS partition and adds InayOS beside it. It stops with instructions when BitLocker is on or when Windows Fast Startup left the NTFS partition marked dirty. Windows starts through its own firmware boot entry, never from inside rEFInd (see "Firmware entries").
+2. **Install next to Windows.** The installer shrinks the Windows NTFS partition and adds InayOS beside it, with an EFI partition of its own. It stops with instructions when BitLocker is on or when Windows Fast Startup left the NTFS partition marked dirty. Windows starts through its own firmware boot entry (see "Firmware entries").
 3. **Reinstall, keeping home.** The installer formats the system partition and keeps the ext4 home partition and its files. It deletes the InayOS state record in the kept home, because that record describes the system that was just erased.
 4. **Shrink an existing ext4 partition and keep it as home.** For a machine whose single ext4 partition holds both the system and home (the current laptop):
    1. Shrink the ext4 partition from the USB stick, unmounted, by the system size.
@@ -64,7 +64,7 @@ The default layout on a whole disk:
 
 ## Boot chain
 
-- **Boot manager: rEFInd**, on every InayOS machine. It lets the user pick an entry with the mouse, which the accessibility principle requires.
+- **Boot loader: systemd-boot**, started directly by the firmware, with no menu and no key. A changed system that does not start gives way to the previous one by itself (`docs/boot-loader.md`). Another system is chosen from the desktop with the mouse, which the accessibility principle requires (see "Firmware entries").
 - **Boot screen: bootvine**, from the official package, with the Black and Pink theme and console palette.
 - **Initramfs:** mkinitcpio with the systemd hooks.
 
@@ -72,27 +72,21 @@ The default layout on a whole disk:
 
 - Separate from encryption. When on:
   - `sbctl` creates the machine's own keys and enrolls them with Microsoft's keys and the firmware's built-in keys. The Microsoft keys keep Windows and option ROMs booting.
-  - `sbctl` signs rEFInd, its Btrfs driver, every kernel (the kernels inside snapshots included) and every unified kernel image. rEFInd and its driver are registered with `sbctl sign -s -o <path on the EFI partition> <source in /usr/share/refind>`, so a rEFInd package update signs the copies on the EFI partition again.
+  - `sbctl` signs systemd-boot, every kernel (the kernels inside snapshots included) and every unified kernel image, except the kernel and systemd-boot that CachyOS signed.
   - sbctl's own pacman hook (`zz-sbctl.hook`, from the `extra` repository) runs `sbctl sign-all` after every transaction that touches a kernel or an EFI file, and the guard checks the result.
-  - Any other EFI tool rEFInd shows, such as fwupd's `fwupx64.efi`, is signed too or hidden with `dont_scan_tools`.
   - Without encryption, the initramfs is a plain unsigned file next to the kernel, so Secure Boot alone does not protect it. Only the encrypted layout, whose unified kernel image holds the initramfs, covers it.
 - Easy Anti-Cheat Linux v2 (announced by Epic in October 2026) requires Secure Boot, a TPM 2.0 measured boot, a kernel signed by a key Epic trusts, lockdown in integrity mode, signed modules only, IOMMU on, kexec off and the BPF security module. Epic says these requirements may change.
-  - Keys enrolled by the user are not accepted: CachyOS's guide says EAC rejects anything rEFInd starts, because rEFInd is signed with the user's own key.
+  - Keys enrolled by the user are not accepted, so nothing signed with the machine's own key may take part in the start.
   - Arch does not sign its kernel, so no Arch kernel meets the key requirement.
-  - An entry running in lockdown integrity mode loses hibernation and locally built (DKMS) modules. Arch's stock kernel (`linux` 7.3.4.arch1-2) does not turn lockdown on under Secure Boot (`CONFIG_LOCK_DOWN_KERNEL_FORCE_NONE=y`), so normal InayOS entries keep hibernation with Secure Boot on.
-- InayOS stays ready without installing anything for it:
-  - Secure Boot with the Microsoft and built-in keys.
-  - TPM 2.0 and IOMMU checked by the installer.
-  - Room on the EFI partition for a second boot manager and kernel.
-  - Firmware entries started through `BootNext` (below).
-  - Games that need it are expected to run on a Windows dual boot.
+  - CachyOS's signed kernel and systemd-boot meet the requirements. Lockdown takes away hibernation and locally built (DKMS) modules.
+- Encryption and the signed kernel exclude each other for now, because the unified kernel image of an encrypted system carries the machine's own signature.
 
 ### Encryption (installer option)
 
 - Offered only when the machine has a TPM 2.0. The disk is never unlocked with a typed password in normal use.
 - The system and home partitions are LUKS2 volumes, enrolled with `systemd-cryptenroll` against the TPM, bound to measurement register 7 (the Secure Boot state).
 - Register 7 changes when Secure Boot is turned on or off, when PK, KEK, db or dbx change (fwupd updates, and Windows Update on a dual-boot machine, which can write db and dbx through Microsoft's KEK), and when a binary is approved by a different db certificate, so a new signing key changes it. Kernel updates signed with the same key do not change it.
-- With encryption on, rEFInd cannot read the system partition. The kernel then goes on the EFI partition as a unified kernel image built by mkinitcpio: kernel, initramfs and kernel options in one signed file.
+- With encryption on, the kernel goes on the EFI partition as a unified kernel image built by mkinitcpio: kernel, initramfs and kernel options in one signed file.
 - Hibernation with encryption needs the home volume unlocked in the initramfs, because the swap file lives there.
 - **Recovery key.** `systemd-cryptenroll` generates one. The TPM can refuse to unlock after a Secure Boot database update the guard did not see (Windows Update on a dual-boot machine), after a firmware update that resets the keys, after the TPM is cleared, or when the disk moves to another machine. bootvine answers every systemd password request, so its screen shows systemd-cryptsetup's "passphrase or recovery key" prompt. The installer hands the key over two ways:
   - A file in the new user's home folder. Inside an encrypted disk it is useless when it is needed, so the first login shows a reminder until the user has copied it into a password manager and deleted it.
@@ -100,12 +94,8 @@ The default layout on a whole disk:
 
 ### Firmware entries
 
-- Windows and any future anti-cheat Linux entry start through their own firmware boot entries. rEFInd sets `BootNext` and reboots, and the firmware starts the entry directly.
-- That keeps rEFInd's signature out of the TPM's record of that boot:
-  - BitLocker does not ask for its recovery key.
-  - An anti-cheat check sees a boot rEFInd never touched.
-- rEFInd's `scanfor ...,firmware` adds a "Reboot to <label>" entry for each firmware boot entry. A manual stanza with `firmware_bootnum <hex>` adds one chosen entry. Either way, picking it writes `BootNext` and resets the machine, and rEFInd is not in that boot path.
-- The rEFInd configuration sets `enable_mouse`, uses `dont_scan_firmware` (or one `firmware_bootnum` stanza) to show only the wanted firmware entries, and `dont_scan_files EFI/Microsoft/Boot/bootmgfw.efi` so rEFInd adds no chain-loading Windows entry of its own.
+- Windows and any other system start through their own firmware boot entries. InayOS sets `BootNext` and restarts, and the firmware starts the entry directly.
+- That keeps InayOS out of the TPM's record of that boot, so BitLocker does not ask for its recovery key.
 
 ### Hibernation lock
 
@@ -120,17 +110,17 @@ The guard is a small binary, separate from `inayos`, shipped in the same package
 - **At each kernel or boot update**, from a pacman hook:
   1. snapper takes a snapshot before the transaction;
   2. the new boot files are built;
-  3. the guard checks that every file rEFInd will start is signed when Secure Boot is on, that each boot image contains the modules of its kernel, and that the kernel options point at disks that exist;
-  4. only then does rEFInd see the new entry.
+  3. the guard checks that every file that starts the machine is signed when Secure Boot is on, that each boot image contains the modules of its kernel, and that the kernel options point at disks that exist;
+  4. only then does the new system get its tries to start.
 
-  When a check fails, the previous entry stays the default and the user gets a desktop notification.
+  When a check fails, the previous system starts next and the user gets a desktop notification.
 
-- **"Previous system" entry.** The guard writes a rEFInd entry that boots the last pre-update snapshot: its kernel, modules and system.
+- **Previous system.** The guard writes an entry that boots the last pre-update snapshot: its kernel, modules and system.
   - Snapshots are read-only, so the entry uses systemd's own overlay: mkinitcpio's `sd-volatile` hook is in the hooks from installation on, and the entry passes `systemd.volatile=overlay rootflags=subvol=<snapshot>`. `grub-btrfs` is not used: its hook pulls in GRUB and does not run in a systemd initramfs.
   - With encryption, the guard builds and signs a previous unified kernel image with the snapshot's kernel and that command line.
-  - rEFInd does not fall back by itself: when a new kernel fails to boot, the user clicks this entry.
+  - A changed system has two tries. When it does not reach a login screen, the machine restarts, and then starts the previous system.
   - The `broken-kernel` scenario showed it working: the entry boots a read-only snapshot on systemd's overlay, with `/var/log` and `/home` mounted.
-- **Lockdown check.** The guard checks that `/sys/kernel/security/lockdown` reads `[none]` on normal entries, which catches a future Arch kernel that would disable hibernation.
+- **Lockdown check.** The guard checks that `/sys/kernel/security/lockdown` reads `[none]` on normal entries of Arch's kernel, which catches a future Arch kernel that would disable hibernation.
 - **Firmware updates.** Firmware updates go through InayOS (`fwupd`). Before a firmware or Secure Boot database update, the guard adds a temporary TPM slot with no measurement registers. At the next good boot it enrolls register 7 again and removes the temporary slot. During that window the disk unlocks without the Secure Boot check. Routine updates never need the recovery key.
 
 ## Snapshots
@@ -167,7 +157,7 @@ Arch already ships the timer that refreshes its keyring.
 - Workspace 1 runs the installer. Workspace 2 is the repair workspace:
   - Ghostty and the on-screen keyboard;
   - disk recovery: `testdisk`, `photorec`, `ddrescue`, `smartctl`;
-  - boot repair: `efibootmgr`, `sbctl`, rEFInd, and `mkinitcpio` through a chroot;
+  - boot repair: `efibootmgr`, `sbctl`, and `mkinitcpio` through a chroot;
   - snapshot rollback: snapper and a guided rollback that restores the kernel too;
   - a browser for the Arch wiki.
 - Not on the USB stick: Kanata and Handy dictation. Dictation does not fit sizes, usernames or passwords, and the installer uses the plain keyboard layout.
@@ -193,7 +183,7 @@ Arch already ships the timer that refreshes its keyring.
   2. `pacstrap`.
   3. Create the user.
   4. Run `inayos install` as that user inside the new system, in installer mode: `arch-chroot -S -u <user> /mnt env SYSTEMD_OFFLINE=1 inayos install ...`.
-  5. Set up the parts of the boot chain that no module owns: Secure Boot keys, encryption enrollment and the guard. The refind module installs rEFInd onto the EFI partition and writes `/boot/refind_linux.conf` during step 4, and in installer mode refind and bootvine fail when the EFI partition or that file is missing.
+  5. Set up the parts of the boot chain that no module owns: Secure Boot keys, encryption enrollment and the guard. The boot-loader module installs systemd-boot onto the EFI partition during step 4, and in installer mode it fails when the EFI partition is missing.
   6. Run the guard's checks.
   7. Reboot.
 
@@ -223,7 +213,7 @@ The current profile, run inside a never-booted system, gives:
 
 | Module | Result in installer mode | Fix |
 | --- | --- | --- |
-| plasma-version, base, media, cli, runtimes, flatpak, appimage, zsh, terminal-tools, ghostty, agents-packages, android-phone, chrome, math, refind, bootvine, printing, git-config, environment-inventory | Works | None |
+| plasma-version, base, media, cli, runtimes, flatpak, appimage, zsh, terminal-tools, ghostty, agents-packages, android-phone, chrome, math, boot-loader, bootvine, printing, git-config, environment-inventory | Works | None |
 | ssh | Refuses because `/run/systemd/system` is missing | Drop that check in installer mode |
 | kanata, handy, agent-config | `modprobe uinput` targets the USB stick's running kernel, and `systemctl --user daemon-reload` fails | Skip `modprobe`, since the boot-time `modules-load.d` file covers it, and use the deferred `Context` calls |
 | kanata-kde, pipewire | User manager calls fail | Deferred `Context` calls |
@@ -318,7 +308,6 @@ Scenarios:
 
 ## Outside this plan
 
-- An anti-cheat Linux boot entry. InayOS keeps the slot ready. No kernel signed by a key Epic trusts exists for Arch.
 - `linux-lts`.
 - Kanata and dictation on the USB stick.
 - Logins at install time.

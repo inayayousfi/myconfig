@@ -1,6 +1,6 @@
 //! The install's command plan and the files it leaves, run against the recording fake.
 use crate::{
-    Answers, Error, Stage,
+    Answers, BootChoice, Error, Stage,
     fake::{FakeHost, FakeSink, Node, exit, ok},
     install,
     install::Settings,
@@ -21,22 +21,23 @@ macro_rules! inayos {
 const INSTALL_COMMAND: &str =
     inayos!("install --installer-mode --answers /var/tmp/inayos-answers.json");
 const VERIFY_COMMAND: &str = inayos!("verify --installer-mode");
-/// The profile of `live_system`: base, refind and kde-plasma are locked, secure-boot is
+/// The profile of `live_system`: base, boot-loader and kde-plasma are locked, secure-boot is
 /// vital when the answers turn it on, and login is a comfort module.
 const LIST_NEEDS: &str = "/usr/local/lib/inayos/inayos list --needs";
-const PROFILE: &str = "base:\nrefind: base\nsecure-boot: refind\nkde-plasma: base\nlogin: base\n";
+const PROFILE: &str =
+    "base:\nboot-loader: base\nsecure-boot: boot-loader\nkde-plasma: base\nlogin: base\n";
 const INSTALL: &str = inayos!(
-    "install --installer-mode --answers /var/tmp/inayos-answers.json base refind kde-plasma"
+    "install --installer-mode --answers /var/tmp/inayos-answers.json base boot-loader kde-plasma"
 );
 const INSTALL_COMFORT: &str =
     inayos!("install --installer-mode --answers /var/tmp/inayos-answers.json login");
-const VERIFY: &str = inayos!("verify --installer-mode base refind kde-plasma");
+const VERIFY: &str = inayos!("verify --installer-mode base boot-loader kde-plasma");
 const VERIFY_COMFORT: &str = inayos!("verify --installer-mode login");
 const INSTALL_SECURE_BOOT: &str = inayos!(
-    "install --installer-mode --answers /var/tmp/inayos-answers.json base refind secure-boot kde-plasma"
+    "install --installer-mode --answers /var/tmp/inayos-answers.json base boot-loader secure-boot kde-plasma"
 );
 const VERIFY_SECURE_BOOT: &str =
-    inayos!("verify --installer-mode base refind secure-boot kde-plasma");
+    inayos!("verify --installer-mode base boot-loader secure-boot kde-plasma");
 
 fn answers(disk: &str, extra: &str) -> Answers {
     Answers::parse(&format!(
@@ -201,7 +202,7 @@ fn a_wiped_disk_gets_the_default_layout_a_base_system_a_user_and_the_modules() {
             system_last + 1
         ),
         "udevadm settle".into(),
-        "mkfs.fat -F 32 -n EFI /dev/vda1".into(),
+        "mkfs.fat -F 32 -n INAYOS-EFI /dev/vda1".into(),
     ];
     expected.extend(btrfs("/dev/vda2"));
     expected.push("mkfs.ext4 -F -L inayos-home /dev/vda3".into());
@@ -383,7 +384,24 @@ fn reinstall() -> Answers {
 #[test]
 fn a_reinstall_formats_only_the_system_and_keeps_the_owner_of_the_home_folder() {
     let host = earlier_inayos((1001, 1002));
+    // What started the erased system, which had another kernel, and what others put there.
+    let own = [
+        "/mnt/efi/EFI/inayos/boot/1-vmlinuz-linux-cachyos-eac",
+        "/mnt/efi/EFI/cachyos-eac/systemd-bootx64.efi",
+        "/mnt/efi/EFI/systemd/systemd-bootx64.efi",
+    ];
+    for file in own
+        .iter()
+        .chain(&["/mnt/efi/EFI/Microsoft/Boot/bootmgfw.efi"])
+    {
+        host.file(file, "");
+    }
     install(&reinstall(), &settings(), &host, &FakeSink::default()).unwrap();
+    assert_eq!(own.map(|file| host.text(file)), [None, None, None]);
+    assert!(
+        host.text("/mnt/efi/EFI/Microsoft/Boot/bootmgfw.efi")
+            .is_some()
+    );
 
     let mut expected: Vec<String> = vec![
         "mount -o ro,noload /dev/vda3 /mnt/home".into(),
@@ -881,9 +899,10 @@ fn beside_windows(size: &str) -> Answers {
 
 #[test]
 fn beside_windows_shrinks_windows_and_puts_the_system_and_home_after_it() {
-    // 120 GiB less 30 GiB of system and 2 MiB of alignment, shared evenly by Windows and
-    // home: Windows keeps 45 GiB less 1 MiB, more than its 20 GiB of files plus 20 GiB.
-    let windows_sectors = (45 * GIB - (1 << 20)) / 512;
+    // 120 GiB less 2 GiB of EFI, 30 GiB of system and 3 MiB of alignment, shared evenly by
+    // Windows and home: Windows keeps 44 GiB less 2 MiB, more than its 20 GiB of files plus
+    // 20 GiB.
+    let windows_sectors = (44 * GIB - (2 << 20)) / 512;
     let windows_last = WINDOWS_FIRST + windows_sectors - 1;
     let host = windows_machine("ntfs", "0000000000000000");
     shrinks_to(&host, windows_last, "0000000000000000");
@@ -895,7 +914,8 @@ fn beside_windows_shrinks_windows_and_puts_the_system_and_home_after_it() {
     )
     .unwrap();
 
-    let system_first = windows_last + 1;
+    let efi_first = windows_last + 1;
+    let system_first = efi_first + 2 * GIB / 512;
     let system_last = system_first + 30 * GIB / 512 - 1;
     let size = windows_sectors * 512;
     let mut expected: Vec<String> = vec![
@@ -910,20 +930,25 @@ fn beside_windows_shrinks_windows_and_puts_the_system_and_home_after_it() {
              --partition-guid=3:{WINDOWS_GUID} '--change-name=3:Basic data partition' /dev/vda"
         ),
         format!(
-            "sgdisk --new=5:{system_first}:{system_last} --typecode=5:8300 \
-             --change-name=5:inayos-system /dev/vda"
+            "sgdisk --new=5:{efi_first}:{} --typecode=5:EF00 --change-name=5:EFI /dev/vda",
+            system_first - 1
         ),
         format!(
-            "sgdisk --new=6:{}:{WINDOWS_LAST} --typecode=6:8300 --change-name=6:inayos-home /dev/vda",
+            "sgdisk --new=6:{system_first}:{system_last} --typecode=6:8300 \
+             --change-name=6:inayos-system /dev/vda"
+        ),
+        format!(
+            "sgdisk --new=7:{}:{WINDOWS_LAST} --typecode=7:8300 --change-name=7:inayos-home /dev/vda",
             system_last + 1
         ),
         "udevadm settle".into(),
     ];
-    expected.extend(btrfs("/dev/vda5"));
-    expected.push("mkfs.ext4 -F -L inayos-home /dev/vda6".into());
-    expected.extend(mounts("/dev/vda5"));
-    expected.push("mount /dev/vda1 /mnt/efi".into());
-    expected.push("mount /dev/vda6 /mnt/home".into());
+    expected.push("mkfs.fat -F 32 -n INAYOS-EFI /dev/vda5".into());
+    expected.extend(btrfs("/dev/vda6"));
+    expected.push("mkfs.ext4 -F -L inayos-home /dev/vda7".into());
+    expected.extend(mounts("/dev/vda6"));
+    expected.push("mount /dev/vda5 /mnt/efi".into());
+    expected.push("mount /dev/vda7 /mnt/home".into());
     expected.extend(base_system("intel-ucode "));
     expected.extend([
         "arch-chroot /mnt useradd -m -G wheel -c Tester tester".into(),
@@ -960,20 +985,21 @@ fn beside_windows_without_a_size_takes_the_default_moved_into_the_disk_and_keeps
     )
     .unwrap();
     let actions = host.actions();
-    // Windows keeps 40 GiB and home 21 GiB, which leaves 58 whole GiB of the 120.
+    // Windows keeps 40 GiB, home 21 GiB and the EFI partition 2 GiB, which leaves 56 whole
+    // GiB of the 120.
     let system = actions
         .iter()
-        .find(|line| line.contains("--change-name=5:inayos-system"))
+        .find(|line| line.contains("--change-name=6:inayos-system"))
         .unwrap();
     let span: Vec<u64> = system
         .split_whitespace()
         .nth(1)
         .unwrap()
-        .trim_start_matches("--new=5:")
+        .trim_start_matches("--new=6:")
         .split(':')
         .map(|n| n.parse().unwrap())
         .collect();
-    assert_eq!((span[1] - span[0] + 1) * 512, 58 * GIB);
+    assert_eq!((span[1] - span[0] + 1) * 512, 56 * GIB);
     assert!(
         actions.iter().any(|line| line.contains("--delete=3")
             && line.contains("--attributes=3:=:8000000000000000")),
@@ -983,7 +1009,7 @@ fn beside_windows_without_a_size_takes_the_default_moved_into_the_disk_and_keeps
 
 #[test]
 fn beside_windows_stops_before_the_new_partitions_when_the_windows_entry_moved() {
-    let windows_last = WINDOWS_FIRST + (45 * GIB - (1 << 20)) / 512 - 1;
+    let windows_last = WINDOWS_FIRST + (44 * GIB - (2 << 20)) / 512 - 1;
     let host = windows_machine("ntfs", "0000000000000000");
     // sgdisk moved the first sector to the next 8-sector boundary.
     host.respond(
@@ -1111,7 +1137,7 @@ fn beside_windows_refuses_in_the_checks_with_the_disk_screen_words_and_leaves_th
         &windows_machine("ntfs", "0000000000000000"),
         &answers(
             "choice = \"beside-windows\"\ndevice = \"/dev/vda\"",
-            "[security]\nencryption = true",
+            "[boot]\nchoice = \"encrypted\"",
         ),
     );
     assert!(matches!(failure.error, Error::EncryptionNeedsWholeDisk));
@@ -1242,7 +1268,7 @@ const FIRMWARE_DEFAULT_DB: &str =
 fn secure_boot() -> Answers {
     answers(
         "choice = \"wipe-disk\"\ndevice = \"/dev/vda\"\nsystem_size_gib = 40",
-        "[security]\nsecure_boot = true",
+        "[boot]\nsecure_boot = true",
     )
 }
 
@@ -1283,6 +1309,20 @@ fn firmware_without_built_in_keys_gets_only_microsofts_keys() {
 }
 
 #[test]
+fn the_certificate_of_the_signed_kernel_is_enrolled_beside_the_machines_keys() {
+    let host = live_system();
+    setup_mode(&host, true);
+    host.file(
+        "/mnt/var/lib/sbctl/keys/custom/db/cachyos-eac-ca.der",
+        "certificate",
+    );
+    let enroll = format!("{ENROLL_WITHOUT_BUILTIN} --custom");
+    host.writes_when_run(&enroll, SETUP_MODE, "\u{6}\0\0\0\0");
+    install(&secure_boot(), &settings(), &host, &FakeSink::default()).unwrap();
+    assert!(host.actions().contains(&enroll), "{:?}", host.actions());
+}
+
+#[test]
 fn secure_boot_outside_setup_mode_stops_before_the_disk_changes() {
     for variable in [Some(false), None] {
         let host = live_system();
@@ -1292,7 +1332,7 @@ fn secure_boot_outside_setup_mode_stops_before_the_disk_changes() {
         let failure = install(
             &answers(
                 "choice = \"wipe-disk\"\ndevice = \"/dev/vda\"\nsystem_size_gib = 40",
-                "[security]\nsecure_boot = true",
+                "[boot]\nsecure_boot = true",
             ),
             &settings(),
             &host,
@@ -1368,7 +1408,7 @@ const RECOVERY_ENROLL: &str = "systemd-cryptenroll --unlock-key-file=/run/inayos
 fn encrypted() -> Answers {
     answers(
         "choice = \"wipe-disk\"\ndevice = \"/dev/vda\"\nsystem_size_gib = 40",
-        "[security]\nencryption = true",
+        "[boot]\nchoice = \"encrypted\"",
     )
 }
 
@@ -1427,7 +1467,7 @@ fn an_encrypted_install_opens_with_a_temporary_key_then_leaves_only_the_recovery
     expected.push("mount /dev/mapper/home /mnt/home".into());
     let formatted = actions
         .iter()
-        .position(|a| a == "mkfs.fat -F 32 -n EFI /dev/vda1")
+        .position(|a| a == "mkfs.fat -F 32 -n INAYOS-EFI /dev/vda1")
         .unwrap();
     assert_eq!(
         actions[formatted + 1..formatted + 1 + expected.len()],
@@ -1544,13 +1584,13 @@ fn an_encrypted_install_opens_with_a_temporary_key_then_leaves_only_the_recovery
 
 #[test]
 fn an_encrypted_install_without_the_encryption_answer_skips_the_encryption_module() {
-    let profile = "base:\nencryption:\nrefind: base\n";
+    let profile = "base:\nencryption:\nboot-loader: base\n";
     let host = live_system();
     host.respond(LIST_NEEDS, [ok(profile)]);
     install(&wipe(), &settings(), &host, &FakeSink::default()).unwrap();
     assert!(
         host.actions()
-            .contains(&format!("{INSTALL_COMMAND} base refind"))
+            .contains(&format!("{INSTALL_COMMAND} base boot-loader"))
     );
     assert!(!host.actions().iter().any(|a| a.starts_with("cryptsetup")));
 
@@ -1560,8 +1600,29 @@ fn an_encrypted_install_without_the_encryption_answer_skips_the_encryption_modul
     install(&encrypted(), &settings(), &host, &FakeSink::default()).unwrap();
     assert!(
         host.actions()
-            .contains(&format!("{INSTALL_COMMAND} base encryption refind"))
+            .contains(&format!("{INSTALL_COMMAND} base encryption boot-loader"))
     );
+}
+
+#[test]
+fn only_the_gaming_choice_installs_the_signed_kernel() {
+    let profile = "base:\nkernel: base\nencryption:\nboot-loader: base\n";
+    for (choice, modules) in [
+        (BootChoice::Gaming, "base kernel boot-loader"),
+        (BootChoice::Classic, "base boot-loader"),
+    ] {
+        let host = live_system();
+        host.respond(LIST_NEEDS, [ok(profile)]);
+        let mut answers = wipe();
+        answers.boot.choice = choice;
+        install(&answers, &settings(), &host, &FakeSink::default()).unwrap();
+        assert!(
+            host.actions()
+                .contains(&format!("{INSTALL_COMMAND} {modules}")),
+            "{choice:?}: {:?}",
+            host.actions()
+        );
+    }
 }
 
 #[test]
@@ -1579,7 +1640,7 @@ fn encryption_needs_a_tpm_and_a_whole_disk_and_refuses_before_any_change() {
     let host = earlier_inayos((1000, 1000));
     host.file("/sys/class/tpm/tpm0/tpm_version_major", "2\n");
     let mut answers = reinstall();
-    answers.security.encryption = true;
+    answers.boot.choice = BootChoice::Encrypted;
     let failure = install(&answers, &settings(), &host, &FakeSink::default()).unwrap_err();
     assert!(
         matches!(failure.error, Error::EncryptionNeedsWholeDisk),

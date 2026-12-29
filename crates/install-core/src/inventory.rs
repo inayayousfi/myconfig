@@ -143,6 +143,19 @@ pub fn has_tpm2(host: &dyn Host) -> bool {
         .is_ok_and(|version| version.trim() == "2")
 }
 
+/// Whether the machine has a battery of its own, as a laptop does. A wireless mouse or
+/// keyboard also shows up as a battery, with the scope `Device`.
+pub fn has_battery(host: &dyn Host) -> bool {
+    let supplies = Path::new("/sys/class/power_supply");
+    host.list(supplies).is_ok_and(|names| {
+        names.iter().any(|name| {
+            let read = |file: &str| host.read(&supplies.join(name).join(file));
+            read("type").is_ok_and(|kind| kind.trim() == "Battery")
+                && read("scope").map_or(true, |scope| scope.trim() != "Device")
+        })
+    })
+}
+
 /// Whether the firmware is in Setup Mode, where it holds no platform key and accepts the
 /// keys that the secure-boot module enrolls. efivarfs gives the variable's 4 attribute
 /// bytes, then its value byte, which is 1 in Setup Mode. Fails when the variable cannot be
@@ -271,11 +284,7 @@ fn beside_windows(m: &Machine, disk: &ListedDevice, swap_gib: u64) -> Offer {
     match beside_windows_limits(found.room, swap_gib) {
         Ok(limits) => Offer {
             choice,
-            available: Ok(Partitions {
-                efi: Some(found.esp),
-                system: None,
-                home: None,
-            }),
+            available: Ok(Partitions::default()),
             system_size: Some(limits),
             windows: Some(WindowsShrink::new(found.windows, found.room, swap_gib)),
         },
@@ -313,10 +322,29 @@ fn wipe(disk: &ListedDevice, swap_gib: u64) -> Offer {
     }
 }
 
-fn efi_partition(disk: &ListedDevice) -> Option<&ListedDevice> {
-    disk.children
+/// The EFI partition that InayOS starts from: the one an install created, or the disk's first
+/// when an install kept the one it found.
+pub(crate) fn efi_partition(disk: &ListedDevice) -> Option<&ListedDevice> {
+    let mut found = disk
+        .children
         .iter()
-        .find(|part| part.parttype == windows::EFI_TYPE && part.fstype == "vfat")
+        .filter(|part| part.parttype == windows::EFI_TYPE && part.fstype == "vfat");
+    let first = found.clone().next();
+    found
+        .find(|part| part.label == windows::EFI_LABEL)
+        .or(first)
+}
+
+/// Why the kept EFI partition `efi` cannot start InayOS, when it is too small.
+fn small_efi(efi: &ListedDevice) -> Option<String> {
+    (efi.size_bytes < sizes::MIN_EFI_MIB * sizes::MIB).then(|| {
+        format!(
+            "the EFI partition {} has {} MiB, and InayOS needs {} MiB to keep its kernels there",
+            efi.path,
+            efi.size_bytes / sizes::MIB,
+            sizes::MIN_EFI_MIB
+        )
+    })
 }
 
 /// The GiB free on the kept home `partition` for the swap file, counting the earlier
@@ -334,6 +362,7 @@ fn reinstall(m: &Machine, disk: &ListedDevice, swap_gib: u64) -> Offer {
     let available = match (labeled(SYSTEM_LABEL), labeled(HOME_LABEL)) {
         (Some(system), Some(home)) => match efi_partition(disk) {
             None => Err("the disk has no EFI partition".to_owned()),
+            Some(efi) if small_efi(efi).is_some() => Err(small_efi(efi).unwrap_or_default()),
             Some(_) if home.fstype == "crypto_LUKS" => Err(
                 "the InayOS on this disk is encrypted, and reinstalling keeps only a home \
                  partition that is not"
@@ -394,6 +423,9 @@ fn shrink(m: &Machine, disk: &ListedDevice, swap_gib: u64) -> Offer {
     let Some(efi) = efi_partition(disk) else {
         return unavailable(choice, "the disk has no EFI partition");
     };
+    if let Some(reason) = small_efi(efi) {
+        return unavailable(choice, reason);
+    }
     let dump = Command::query("dumpe2fs").args(["-h", home.path.as_str()]);
     let Some(usage) = m
         .query(dump)

@@ -8,7 +8,7 @@ use super::{
     checks::DiskWork,
     encryption::{self, Volumes},
 };
-use crate::{Error, disk_names::partition_path, host::Command, parse, sizes};
+use crate::{Error, disk_names::partition_path, host::Command, parse, sizes, windows::EFI_LABEL};
 
 /// The Btrfs subvolumes and where each is mounted, relative to the root.
 pub(crate) const SUBVOLUMES: [(&str, &str); 5] = [
@@ -23,6 +23,13 @@ const BTRFS_OPTIONS: &str = "compress=zstd:1";
 
 /// The folder the shrink parks the old home folders in while it deletes the old system.
 const PARKED_HOMES: &str = ".inayos-homes";
+/// What InayOS keeps on the EFI partition to start: its kernels, and the loader of each of
+/// its kernels.
+const OWN_BOOT_FILES: [&str; 3] = [
+    "EFI/inayos",
+    "EFI/cachyos-eac",
+    "EFI/systemd/systemd-bootx64.efi",
+];
 
 /// Prepares the disk, and returns the LUKS2 partitions of an encrypted layout.
 pub(crate) fn prepare(
@@ -69,7 +76,7 @@ pub(crate) fn prepare(
             let home = partition_path(device, 3);
             m.sink
                 .step("Formatting the EFI, system and home partitions");
-            m.run(Command::action("mkfs.fat").args(["-F", "32", "-n", "EFI", &efi]))?;
+            format_efi(m, &efi)?;
             let (system_filesystem, home_filesystem) = if *encrypted {
                 m.sink.step("Encrypting the system and home partitions");
                 encryption::create_temporary_key(m)?;
@@ -103,6 +110,7 @@ pub(crate) fn prepare(
             format_system(m, system)?;
             mount_system(m, system)?;
             mount(m, efi, "efi")?;
+            remove_own_boot_files(m, &target("efi"))?;
             mount(m, home, "home")?;
             forget_old_state(m, username)?;
             remove_old_swap_file(m)?;
@@ -167,12 +175,12 @@ pub(crate) fn prepare(
         }
         DiskWork::BesideWindows {
             device,
-            efi,
             windows,
             windows_number,
             entry,
             layout,
             sector_size,
+            efi_number,
             system_number,
             home_number,
         } => {
@@ -212,25 +220,29 @@ pub(crate) fn prepare(
                 check_windows_entry(m, device, windows, n, entry, layout.windows)?;
             }
             m.sink.step(&format!("Partitioning {device}"));
-            for (number, span, name) in [
-                (system_number, layout.system, "inayos-system"),
-                (home_number, layout.home, "inayos-home"),
+            for (number, span, code, name) in [
+                (efi_number, layout.efi, "EF00", "EFI"),
+                (system_number, layout.system, "8300", "inayos-system"),
+                (home_number, layout.home, "8300", "inayos-home"),
             ] {
                 m.run(Command::action("sgdisk").args([
                     format!("--new={number}:{}:{}", span.first, span.last),
-                    format!("--typecode={number}:8300"),
+                    format!("--typecode={number}:{code}"),
                     format!("--change-name={number}:{name}"),
                     device.clone(),
                 ]))?;
             }
             m.run(Command::action("udevadm").arg("settle"))?;
+            let efi = partition_path(device, *efi_number);
             let system = partition_path(device, *system_number);
             let home = partition_path(device, *home_number);
-            m.sink.step("Formatting the system and home partitions");
+            m.sink
+                .step("Formatting the EFI, system and home partitions");
+            format_efi(m, &efi)?;
             format_system(m, &system)?;
             m.run(Command::action("mkfs.ext4").args(["-F", "-L", "inayos-home", &home]))?;
             mount_system(m, &system)?;
-            mount(m, efi, "efi")?;
+            mount(m, &efi, "efi")?;
             mount(m, &home, "home")?;
             Ok(None)
         }
@@ -284,6 +296,11 @@ fn target(relative: &str) -> PathBuf {
     } else {
         Path::new(TARGET).join(relative)
     }
+}
+
+fn format_efi(m: &Machine, partition: &str) -> Result<(), Error> {
+    m.run(Command::action("mkfs.fat").args(["-F", "32", "-n", EFI_LABEL, partition]))?;
+    Ok(())
 }
 
 /// Formats `partition` as Btrfs and creates the subvolumes.
@@ -354,8 +371,18 @@ fn remove_old_boot_files(m: &Machine, root: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Deletes the InayOS state record in the kept home, which describes the erased system.
-/// `myconfig` is the earlier name of InayOS, whose record InayOS would otherwise migrate.
+/// Deletes what started the erased InayOS from the EFI partition mounted at `root`. The new
+/// system may start through another loader, which the modules choose from what is there.
+fn remove_own_boot_files(m: &Machine, root: &Path) -> Result<(), Error> {
+    for path in OWN_BOOT_FILES {
+        let path = root.join(path);
+        if m.exists(&path) {
+            m.remove_all(&path)?;
+        }
+    }
+    Ok(())
+}
+
 /// Deletes the earlier system's hibernation swap file from the kept home. The checks found
 /// that no system hibernated into it, so it holds nothing, and the hibernation module of the
 /// new system creates its own at the size of this machine's memory.
@@ -367,6 +394,8 @@ fn remove_old_swap_file(m: &Machine) -> Result<(), Error> {
     Ok(())
 }
 
+/// Deletes the InayOS state record in the kept home, which describes the erased system.
+/// `myconfig` is the earlier name of InayOS, whose record InayOS would otherwise migrate.
 fn forget_old_state(m: &Machine, username: &str) -> Result<(), Error> {
     for name in ["inayos", "myconfig"] {
         let record = target("home")

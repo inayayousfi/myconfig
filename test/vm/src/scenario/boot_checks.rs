@@ -1,12 +1,12 @@
 //! Reads what the boot chain scenarios see in the installed system: the Secure Boot firmware
-//! variable, `sbctl verify`, the guard's status file, the rEFInd file the guard writes,
+//! variable, `sbctl verify`, the guard's status file, the boot entries the guard writes,
 //! snapper's snapshot list and the kernel command line. The scenario turns each problem these
 //! return into a failed check.
 
 use serde_json::Value;
 
-/// The title of the rEFInd entry that the guard writes for the newest pre-update snapshot.
-pub const PREVIOUS_SYSTEM: &str = "Previous system";
+/// The entry that the guard writes for a snapshot from before an update.
+const PREVIOUS_SYSTEM: &str = "inayos-previous.conf";
 
 /// Whether a UEFI variable printed by `od -An -tu1` is on: its last byte is 1. The first four
 /// bytes of a file in efivarfs are the variable's attributes.
@@ -51,6 +51,20 @@ pub fn verified(output: &str) -> Verified {
     verified
 }
 
+/// What `eac-status` refuses or doubts in its output, whose lines start with `[ OK ]`, `[WARN]`
+/// or `[FAIL]`. Fails when it checked nothing of the running kernel, which its last line tells.
+pub fn anti_cheat_failures(output: &str) -> Result<Vec<String>, String> {
+    let refused: Vec<String> = output
+        .lines()
+        .filter(|line| line.starts_with("[FAIL]") || line.starts_with("[WARN]"))
+        .map(str::to_owned)
+        .collect();
+    if refused.is_empty() && !output.contains("All checks passed.") {
+        return Err(format!("eac-status did not finish its checks:\n{output}"));
+    }
+    Ok(refused)
+}
+
 /// The result that `inayos-guard` records in its status file.
 #[derive(Debug, PartialEq, Eq)]
 pub struct GuardStatus {
@@ -82,116 +96,92 @@ pub fn guard_status(json: &str) -> Result<GuardStatus, String> {
     Ok(GuardStatus { passed, failures })
 }
 
-/// One `menuentry` stanza of a rEFInd configuration file.
+/// One of systemd-boot's entries, as its file gives it.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Entry {
-    pub title: String,
-    pub volume: Option<String>,
-    pub loader: Option<String>,
+    /// The name of the file, which holds the tries left, such as `inayos+2.conf`.
+    pub file: String,
+    pub kernel: Option<String>,
     pub initrds: Vec<String>,
-    pub options: Option<String>,
+    pub options: String,
 }
 
-/// The parts of the guard's rEFInd file that the scenarios check.
+/// The entries that the guard wrote on the EFI system partition.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct GuardConf {
-    pub default_selection: Option<String>,
-    pub entries: Vec<Entry>,
-}
+pub struct Entries(pub Vec<Entry>);
 
-impl GuardConf {
-    /// Reads a rEFInd configuration file: one token per line, then its value, which may be
-    /// quoted; `menuentry "<title>" {` opens a stanza and `}` closes it.
-    pub fn parse(text: &str) -> GuardConf {
-        let mut conf = GuardConf::default();
-        let mut entry: Option<Entry> = None;
+impl Entries {
+    /// Reads each entry's file, after a line `== <file name>`.
+    pub fn parse(text: &str) -> Entries {
+        let mut entries: Vec<Entry> = Vec::new();
         for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
+            if let Some(file) = line.strip_prefix("== ") {
+                entries.push(Entry {
+                    file: file.trim().to_owned(),
+                    ..Entry::default()
+                });
                 continue;
             }
-            if line == "}" {
-                conf.entries.extend(entry.take());
+            let (Some(entry), Some((key, value))) = (entries.last_mut(), line.split_once(' '))
+            else {
                 continue;
-            }
-            let (token, value) = line
-                .split_once(char::is_whitespace)
-                .map_or((line, ""), |(token, value)| (token, value.trim()));
-            let value = unquote(value);
-            match (token, entry.as_mut()) {
-                ("menuentry", _) => {
-                    conf.entries.extend(entry.take());
-                    entry = Some(Entry {
-                        title: unquote(value.trim_end_matches('{').trim()),
-                        ..Entry::default()
-                    });
-                }
-                ("default_selection", None) => conf.default_selection = Some(value),
-                ("volume", Some(entry)) => entry.volume = Some(value),
-                ("loader", Some(entry)) => entry.loader = Some(value),
-                ("initrd", Some(entry)) => entry.initrds.push(value),
-                ("options", Some(entry)) => entry.options = Some(value),
+            };
+            let value = value.trim().to_owned();
+            match key {
+                "linux" => entry.kernel = Some(value),
+                "initrd" => entry.initrds.push(value),
+                "options" => entry.options = value,
                 _ => {}
             }
         }
-        conf.entries.extend(entry);
-        conf
+        Entries(entries)
     }
 
-    pub fn entry(&self, title: &str) -> Option<&Entry> {
-        self.entries.iter().find(|entry| entry.title == title)
+    /// The entry of a snapshot from before an update.
+    pub fn previous(&self) -> Option<&Entry> {
+        self.0.iter().find(|entry| entry.file == PREVIOUS_SYSTEM)
+    }
+
+    /// Whether systemd-boot passes over the current system: its entry has no tries left.
+    pub fn current_is_out(&self) -> bool {
+        self.0
+            .iter()
+            .any(|entry| entry.file.starts_with("inayos+0"))
     }
 }
 
-fn unquote(value: &str) -> String {
-    let value = value.trim();
-    value
-        .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .unwrap_or(value)
-        .to_owned()
-}
-
-/// What is wrong with the "Previous system" entry for booting `snapshot`, or none when it
-/// starts that snapshot's kernel with its root on systemd's overlay.
-pub fn previous_entry_problem(conf: &GuardConf, snapshot: u32) -> Option<String> {
-    let Some(entry) = conf.entry(PREVIOUS_SYSTEM) else {
-        return Some(format!(
-            "the guard's rEFInd file has no {PREVIOUS_SYSTEM:?} entry"
-        ));
+/// What is wrong with the previous system's entry for starting `snapshot`, or none when it
+/// starts a kernel with that snapshot as its root on systemd's overlay.
+pub fn previous_entry_problem(entries: &Entries, snapshot: u32) -> Option<String> {
+    let Some(entry) = entries.previous() else {
+        return Some(format!("the guard wrote no {PREVIOUS_SYSTEM}"));
     };
-    let folder = format!("/@snapshots/{snapshot}/snapshot/boot/");
-    if !entry
-        .loader
-        .as_deref()
-        .is_some_and(|loader| loader.starts_with(&folder))
-    {
+    if entry.kernel.is_none() || entry.initrds.is_empty() {
         return Some(format!(
-            "the {PREVIOUS_SYSTEM:?} entry's loader {:?} is not in {folder}",
-            entry.loader
+            "{PREVIOUS_SYSTEM} names no kernel or no initramfs: {entry:?}"
         ));
     }
-    let options = entry.options.as_deref().unwrap_or_default();
+    let options = &entry.options;
     if booted_snapshot(options) != Some(snapshot) || !volatile_overlay(options) {
         return Some(format!(
-            "the {PREVIOUS_SYSTEM:?} entry's options {options:?} do not start snapshot {snapshot} with systemd.volatile=overlay"
+            "{PREVIOUS_SYSTEM}'s options {options:?} do not start snapshot {snapshot} with systemd.volatile=overlay"
         ));
     }
     None
 }
 
-/// The snapshot that the "Previous system" entry starts, when it is a pre snapshot in
-/// snapper's list and the entry boots it with its kernel and its root on systemd's overlay.
+/// The snapshot that the previous system's entry starts, when it is a pre snapshot in
+/// snapper's list and the entry starts it with its root on systemd's overlay.
 /// Package installs that do not touch the boot files take newer snapshots without running the
 /// guard, so the entry may name any listed pre snapshot, not only the newest.
-pub fn previous_entry_snapshot(conf: &GuardConf, snapshots: &[Snapshot]) -> Result<u32, String> {
-    let options = conf
-        .entry(PREVIOUS_SYSTEM)
-        .and_then(|entry| entry.options.as_deref())
+pub fn previous_entry_snapshot(entries: &Entries, snapshots: &[Snapshot]) -> Result<u32, String> {
+    let options = entries
+        .previous()
+        .map(|entry| entry.options.as_str())
         .unwrap_or_default();
     let Some(number) = booted_snapshot(options) else {
-        return Err(previous_entry_problem(conf, 0).unwrap_or_else(|| {
-            format!("the {PREVIOUS_SYSTEM:?} entry's options {options:?} name no snapshot")
+        return Err(previous_entry_problem(entries, 0).unwrap_or_else(|| {
+            format!("{PREVIOUS_SYSTEM}'s options {options:?} name no snapshot")
         }));
     };
     if !snapshots
@@ -199,10 +189,10 @@ pub fn previous_entry_snapshot(conf: &GuardConf, snapshots: &[Snapshot]) -> Resu
         .any(|snapshot| snapshot.number == number && snapshot.kind == "pre")
     {
         return Err(format!(
-            "the {PREVIOUS_SYSTEM:?} entry boots snapshot {number}, which snapper does not list as a pre snapshot"
+            "{PREVIOUS_SYSTEM} starts snapshot {number}, which snapper does not list as a pre snapshot"
         ));
     }
-    match previous_entry_problem(conf, number) {
+    match previous_entry_problem(entries, number) {
         Some(problem) => Err(problem),
         None => Ok(number),
     }
@@ -353,17 +343,30 @@ mod tests {
     }
 
     #[test]
+    fn eac_status_passes_only_when_every_check_ran_without_a_doubt() {
+        let passed = "[ OK ] Secure Boot is enabled\n\nAll checks passed. This boot meets the requirements of Easy Anti-Cheat Linux v2.\n";
+        assert_eq!(anti_cheat_failures(passed), Ok(Vec::new()));
+        let failed =
+            "[ OK ] Secure Boot is enabled\n[FAIL] IOMMU is disabled\n\n1 check failed, see x\n";
+        assert_eq!(
+            anti_cheat_failures(failed),
+            Ok(vec!["[FAIL] IOMMU is disabled".to_owned()])
+        );
+        assert!(anti_cheat_failures("The boot files are ready.\n").is_err());
+    }
+
+    #[test]
     fn sbctl_verify_lines_sort_into_signed_and_unsigned_files() {
         let output = "Verifying file database and EFI images in /efi...\n\
-                      ✓ /efi/EFI/refind/refind_x64.efi is signed\n\
+                      ✓ /efi/EFI/systemd/systemd-bootx64.efi is signed\n\
                       ✗ /boot/vmlinuz-linux is not signed\n\
-                      ✓ /efi/EFI/refind/drivers_x64/btrfs_x64.efi is signed\n";
+                      ✓ /efi/EFI/inayos/normal.efi is signed\n";
         assert_eq!(
             verified(output),
             Verified {
                 signed: vec![
-                    "/efi/EFI/refind/refind_x64.efi".to_owned(),
-                    "/efi/EFI/refind/drivers_x64/btrfs_x64.efi".to_owned(),
+                    "/efi/EFI/systemd/systemd-bootx64.efi".to_owned(),
+                    "/efi/EFI/inayos/normal.efi".to_owned(),
                 ],
                 unsigned: vec!["/boot/vmlinuz-linux".to_owned()],
             }
@@ -386,38 +389,48 @@ mod tests {
         assert!(guard_status(r#"{"failures":[]}"#).is_err());
     }
 
-    const GUARD_CONF: &str = r#"# Written by inayos-guard
-default_selection "Previous system"
-
-menuentry "Previous system" {
-    volume inayos-system
-    loader /@snapshots/12/snapshot/boot/vmlinuz-linux
-    initrd /@snapshots/12/snapshot/boot/intel-ucode.img
-    initrd /@snapshots/12/snapshot/boot/initramfs-linux.img
-    options "root=UUID=1234 rootflags=subvol=@snapshots/12/snapshot systemd.volatile=overlay rw quiet"
-}
-"#;
+    const ENTRIES: &str = "\
+== inayos+0.conf
+# Written by inayos-guard after each change to the boot files.
+title InayOS
+linux /EFI/inayos/boot/aaaa-vmlinuz-linux
+initrd /EFI/inayos/boot/bbbb-initramfs-linux.img
+options root=UUID=1234 rootflags=subvol=/@ rw quiet
+== inayos-previous.conf
+title InayOS before the last update (pacman -Syu)
+version 12
+linux /EFI/inayos/boot/cccc-vmlinuz-linux
+initrd /EFI/inayos/boot/dddd-intel-ucode.img
+initrd /EFI/inayos/boot/eeee-initramfs-linux.img
+options root=UUID=1234 rootflags=subvol=@snapshots/12/snapshot systemd.volatile=overlay rw quiet
+";
 
     #[test]
-    fn the_guard_file_gives_the_default_and_the_previous_system_entry() {
-        let conf = GuardConf::parse(GUARD_CONF);
-        assert_eq!(conf.default_selection.as_deref(), Some(PREVIOUS_SYSTEM));
-        let entry = conf.entry(PREVIOUS_SYSTEM).unwrap();
-        assert_eq!(entry.volume.as_deref(), Some("inayos-system"));
-        assert_eq!(entry.initrds.len(), 2);
-        assert_eq!(previous_entry_problem(&conf, 12), None);
+    fn the_entries_give_the_previous_system_and_whether_the_current_one_is_out() {
+        let entries = Entries::parse(ENTRIES);
+        assert!(entries.current_is_out());
+        let previous = entries.previous().unwrap();
+        assert_eq!(
+            previous.kernel.as_deref(),
+            Some("/EFI/inayos/boot/cccc-vmlinuz-linux")
+        );
+        assert_eq!(previous.initrds.len(), 2);
+        assert_eq!(previous_entry_problem(&entries, 12), None);
+        for tried in ["inayos.conf", "inayos+2.conf", "inayos+1-1.conf"] {
+            let entries = Entries::parse(&ENTRIES.replace("inayos+0.conf", tried));
+            assert!(!entries.current_is_out(), "{tried}");
+        }
     }
 
     #[test]
     fn a_previous_system_entry_for_another_snapshot_is_a_problem() {
-        let conf = GuardConf::parse(GUARD_CONF);
-        assert!(previous_entry_problem(&conf, 13).is_some());
-        assert!(previous_entry_problem(&GuardConf::parse("default_selection 1\n"), 12).is_some());
+        assert!(previous_entry_problem(&Entries::parse(ENTRIES), 13).is_some());
+        assert!(previous_entry_problem(&Entries::default(), 12).is_some());
     }
 
     #[test]
     fn the_previous_system_entry_may_boot_an_older_listed_pre_snapshot() {
-        let conf = GuardConf::parse(GUARD_CONF);
+        let entries = Entries::parse(ENTRIES);
         let snapshot = |number: u32, kind: &str| Snapshot {
             number,
             kind: kind.to_owned(),
@@ -431,13 +444,12 @@ menuentry "Previous system" {
             snapshot(13, "post"),
             snapshot(20, "pre"),
         ];
-        assert_eq!(previous_entry_snapshot(&conf, &listed), Ok(12));
+        assert_eq!(previous_entry_snapshot(&entries, &listed), Ok(12));
         let removed = [snapshot(20, "pre")];
-        assert!(previous_entry_snapshot(&conf, &removed).is_err());
+        assert!(previous_entry_snapshot(&entries, &removed).is_err());
         let post = [snapshot(12, "post")];
-        assert!(previous_entry_snapshot(&conf, &post).is_err());
-        let no_entry = GuardConf::parse("default_selection 1\n");
-        assert!(previous_entry_snapshot(&no_entry, &listed).is_err());
+        assert!(previous_entry_snapshot(&entries, &post).is_err());
+        assert!(previous_entry_snapshot(&Entries::default(), &listed).is_err());
     }
 
     #[test]

@@ -10,16 +10,16 @@ use crate::{
     host::Command,
     install::machine::Machine,
     parse::{self, ListedDevice},
-    sizes::{self, BesideWindows, MIB},
+    sizes::{self, BesideWindows},
 };
 
 /// The GPT type of an EFI system partition.
 pub(crate) const EFI_TYPE: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+/// The label of the EFI system partition that the install creates, which tells it from the one
+/// of a Windows on the same disk.
+pub(crate) const EFI_LABEL: &str = "INAYOS-EFI";
 /// The Windows Boot Manager, which shows that Windows boots from the EFI partition.
 const BOOT_MANAGER: &str = "EFI/Microsoft/Boot/bootmgfw.efi";
-/// The free space the EFI partition needs for rEFInd, its drivers, icons and theme, and the
-/// signed copies the secure-boot module adds, with room to spare.
-pub const ESP_FREE_MIB: u64 = 50;
 /// The `ntfs-3g.probe` exit codes for a filesystem that Windows hibernated, which Fast
 /// Startup does at every shutdown, and for one that Windows did not close cleanly.
 const PROBE_HIBERNATED: i32 = 14;
@@ -38,12 +38,12 @@ pub const FAST_STARTUP: &str = "Turn off Fast Startup in Windows (Control Panel,
 /// The facts of a disk that InayOS can go beside Windows on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WindowsDisk {
-    /// The EFI partition, which the install reuses without formatting it.
-    pub esp: String,
     /// The Windows partition.
     pub windows: String,
     pub windows_number: u32,
-    /// The partition numbers after every existing one, for the system and home.
+    /// The partition numbers after every existing one, for the EFI, system and home
+    /// partitions.
+    pub efi_number: u32,
     pub system_number: u32,
     pub home_number: u32,
     /// The Windows partition, the free space after it and the size of its files.
@@ -82,15 +82,10 @@ pub(crate) fn examine(
             windows.path
         )));
     }
-    let esp_free = match look_into_esp(m, &esp.path, esp_mount)? {
-        Ok(free) => free,
-        Err(reason) => return Ok(Err(reason)),
-    };
-    if esp_free < ESP_FREE_MIB * MIB {
+    if !holds_windows(m, &esp.path, esp_mount)? {
         return Ok(Err(format!(
-            "the EFI partition {} has {} MiB free, and rEFInd needs {ESP_FREE_MIB} MiB",
-            esp.path,
-            esp_free / MIB
+            "the EFI partition {} holds no Windows Boot Manager",
+            esp.path
         )));
     }
     let probe = m.run_any(&Command::query("ntfs-3g.probe").args(["--readwrite", &windows.path]))?;
@@ -149,11 +144,11 @@ pub(crate) fn examine(
         });
     };
     Ok(Ok(WindowsDisk {
-        esp: esp.path.clone(),
         windows: windows.path.clone(),
         windows_number,
-        system_number: last_number + 1,
-        home_number: last_number + 2,
+        efi_number: last_number + 1,
+        system_number: last_number + 2,
+        home_number: last_number + 3,
         room: BesideWindows {
             windows: sizes::Span {
                 first: windows_first,
@@ -184,26 +179,13 @@ fn bitlocker_signature(m: &Machine, partition: &str) -> Result<bool, Error> {
     Ok(read.success() && parse::is_bitlocker_signature(&read.stdout))
 }
 
-/// Mounts the EFI partition read-only at `point`, and gives its free bytes when it holds the
-/// Windows Boot Manager. Unmounts it before returning.
-fn look_into_esp(m: &Machine, esp: &str, point: &Path) -> Result<Result<u64, String>, Error> {
+/// Whether the EFI partition holds the Windows Boot Manager. Mounts it read-only at `point`
+/// and unmounts it before returning.
+fn holds_windows(m: &Machine, esp: &str, point: &Path) -> Result<bool, Error> {
     let shown = point.display().to_string();
     m.create_dir(point, 0o755)?;
     m.run(Command::action("mount").args(["-o", "ro", esp, &shown]))?;
     let found = m.exists(&point.join(BOOT_MANAGER));
-    let free = Command::query("df").args(["--block-size=1", "--output=avail", &shown]);
-    let free_shown = free.shown();
-    let free = m.query(free).and_then(|text| {
-        parse::df_available(&text).map_err(|problem| Error::UnexpectedOutput {
-            command: free_shown,
-            problem,
-        })
-    });
     m.run(Command::action("umount").arg(&shown))?;
-    if !found {
-        return Ok(Err(format!(
-            "the EFI partition {esp} holds no Windows Boot Manager"
-        )));
-    }
-    Ok(Ok(free?))
+    Ok(found)
 }

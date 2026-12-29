@@ -18,6 +18,8 @@ use crate::paths::Layer;
 pub enum Kept {
     /// The disk of `blank-disk`: no Secure Boot, no encryption.
     Plain,
+    /// The disk of `secure-boot`: the signed kernel, with Secure Boot on.
+    Gaming,
     /// The disk of `encrypted`: Secure Boot on and both volumes encrypted, with the TPM state
     /// that unlocks them and the recovery key that the install made.
     Encrypted,
@@ -30,7 +32,7 @@ impl Kept {
     pub fn boot(self) -> Boot {
         match self {
             Kept::Plain => Boot::Uefi,
-            Kept::Encrypted => Boot::SecureUefiWithTpm,
+            Kept::Gaming | Kept::Encrypted => Boot::SecureUefiWithTpm,
         }
     }
 
@@ -38,6 +40,7 @@ impl Kept {
     pub fn maker(self) -> &'static str {
         match self {
             Kept::Plain => "blank-disk",
+            Kept::Gaming => "secure-boot",
             Kept::Encrypted => "encrypted",
         }
     }
@@ -46,6 +49,7 @@ impl Kept {
     pub fn folder(self) -> &'static str {
         match self {
             Kept::Plain => "installed",
+            Kept::Gaming => "installed-gaming",
             Kept::Encrypted => "installed-encrypted",
         }
     }

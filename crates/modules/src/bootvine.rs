@@ -8,10 +8,9 @@ use xshell::cmd;
 use crate::{
     Context, Footprint, Module, ModuleResult, Need, Package, ServiceScope,
     boot_config::{
-        KERNEL_CMDLINE, MKINITCPIO_CONFIG, REFIND_LINUX_CONFIG, add_initramfs_hook, cmdline_with,
-        has_hook, with_console_colors, with_quiet_default,
+        MKINITCPIO_CONFIG, add_initramfs_hook, has_hook, missing_kernel_options, set_kernel_options,
     },
-    support::{edit_system_file, read_system_bytes, read_system_file, verify_packages},
+    support::{read_system_bytes, read_system_file, verify_packages},
 };
 
 pub struct Bootvine;
@@ -43,6 +42,12 @@ fn console_colors() -> Vec<String> {
         .collect()
 }
 
+fn options() -> Vec<String> {
+    let mut options = vec!["quiet".to_owned()];
+    options.extend(console_colors());
+    options
+}
+
 fn config_is_current(ctx: &Context) -> ModuleResult<bool> {
     Ok(read_system_bytes(ctx, CONFIG)?.as_deref() == Some(BOOTVINE_ASSETS.bootvine_toml.content))
 }
@@ -52,10 +57,8 @@ impl Module for Bootvine {
         "bootvine"
     }
 
-    /// The kernel options go into the boot entries that the refind module writes on the
-    /// system an installer-mode run builds.
     fn needs(&self) -> &'static [Need] {
-        &[Need::Hard("base"), Need::Soft(crate::Refind::NAME)]
+        &[Need::Hard("base")]
     }
 
     fn footprint(&self, _ctx: &Context) -> Footprint {
@@ -72,10 +75,6 @@ impl Module for Bootvine {
         if !has_hook(&config, "systemd") {
             return Err(format!("bootvine needs the systemd hook in {MKINITCPIO_CONFIG}").into());
         }
-        let entries = read_system_file(ctx, REFIND_LINUX_CONFIG)?.is_some();
-        if !entries {
-            ctx.missing_part(REFIND_LINUX_CONFIG, "the kernel options")?;
-        }
         // The package goes in before HOOKS names its hook, so a failed install never
         // leaves an initramfs configuration that the next kernel update cannot build.
         // Recorded first, so remove takes the hook out before the package.
@@ -90,14 +89,9 @@ impl Module for Bootvine {
         }
         // bootvine silences the console only once it runs, so quiet hides the kernel
         // messages before it.
-        let colors = console_colors();
-        // On an encrypted system the unified kernel image holds the kernel options of
-        // /etc/kernel/cmdline, so the rebuild below takes them in.
-        let mut options = vec!["quiet".to_owned()];
-        options.extend(colors.iter().cloned());
-        let cmdline_changed =
-            edit_system_file(ctx, KERNEL_CMDLINE, |line| cmdline_with(line, &options))?
-                == Some(true);
+        // On an encrypted system the unified kernel image holds the kernel options, so the
+        // rebuild below takes them in.
+        let cmdline_changed = set_kernel_options(ctx, &options())?;
         // The initramfs holds a copy of the colors file, so it is rebuilt for either change.
         let hook_changed = add_initramfs_hook(ctx, "sd-bootvine", "systemd")?;
         if hook_changed || config_changed || cmdline_changed {
@@ -105,10 +99,6 @@ impl Module for Bootvine {
         }
         for service in SERVICES {
             ctx.enable_service(service, ServiceScope::System)?;
-        }
-        let edit = |config: &str| with_console_colors(&with_quiet_default(config), &colors);
-        if entries {
-            edit_system_file(ctx, REFIND_LINUX_CONFIG, edit)?;
         }
         Ok(())
     }
@@ -129,13 +119,9 @@ impl Module for Bootvine {
                 return Err(format!("{service} is not enabled").into());
             }
         }
-        if read_system_file(ctx, REFIND_LINUX_CONFIG)?.is_none() {
-            ctx.missing_part(REFIND_LINUX_CONFIG, "the kernel options check")?;
-        }
-        if let Some(cmdline) = read_system_file(ctx, KERNEL_CMDLINE)?
-            && !cmdline.split_whitespace().any(|option| option == "quiet")
-        {
-            return Err(format!("{KERNEL_CMDLINE} lacks the quiet option").into());
+        let missing = missing_kernel_options(ctx, &options())?;
+        if !missing.is_empty() {
+            return Err(format!("the kernel options lack {}", missing.join(" ")).into());
         }
         Ok(())
     }

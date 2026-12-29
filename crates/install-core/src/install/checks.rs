@@ -7,12 +7,12 @@ use std::path::Path;
 
 use super::{Machine, Settings, TARGET, system::REPOSITORY_DATABASE};
 use crate::{
-    Answers, Disk, Error,
+    Answers, BootChoice, Disk, Error,
     disk_names::partition_number,
     hibernation,
     host::Command,
     inventory,
-    modules::{self, ENCRYPTION_MODULE, SECURE_BOOT_MODULE},
+    modules::{self, ENCRYPTION_MODULE, KERNEL_MODULE, SECURE_BOOT_MODULE},
     parse::{self, BlockDevice, GptEntry, TableRow},
     sizes::{self, BesideLayout, ShrinkPlan, WipeLayout},
     windows,
@@ -47,13 +47,13 @@ pub(crate) enum DiskWork {
     },
     BesideWindows {
         device: String,
-        efi: String,
         windows: String,
         windows_number: u32,
         /// The GPT entry of the Windows partition before the shrink.
         entry: GptEntry,
         layout: BesideLayout,
         sector_size: u64,
+        efi_number: u32,
         system_number: u32,
         home_number: u32,
     },
@@ -71,7 +71,8 @@ pub(crate) struct Checked {
 
 pub(crate) fn check(m: &Machine, answers: &Answers, settings: &Settings) -> Result<Checked, Error> {
     answers.check()?;
-    if answers.security.encryption && !matches!(answers.disk, Disk::WipeDisk { .. }) {
+    let encryption = answers.boot.choice == BootChoice::Encrypted;
+    if encryption && !matches!(answers.disk, Disk::WipeDisk { .. }) {
         return Err(Error::EncryptionNeedsWholeDisk);
     }
     let uid = m.host.effective_uid().map_err(|error| Error::Io {
@@ -88,10 +89,10 @@ pub(crate) fn check(m: &Machine, answers: &Answers, settings: &Settings) -> Resu
     if hibernation::firmware_hibernated(m) {
         return Err(Error::Hibernated);
     }
-    if answers.security.encryption && !inventory::has_tpm2(m.host) {
+    if encryption && !inventory::has_tpm2(m.host) {
         return Err(Error::EncryptionWithoutTpm);
     }
-    if answers.security.secure_boot && !inventory::secure_boot_setup_mode(m.host)? {
+    if answers.boot.secure_boot && !inventory::secure_boot_setup_mode(m.host)? {
         return Err(Error::SetupModeOff);
     }
     if !m.exists(&settings.system_binary) || m.is_dir(&settings.system_binary) {
@@ -131,7 +132,7 @@ pub(crate) fn check(m: &Machine, answers: &Answers, settings: &Settings) -> Resu
         m,
         &answers.disk,
         &answers.user.username,
-        answers.security.encryption,
+        encryption,
         swap_gib,
     )?;
 
@@ -179,7 +180,7 @@ const WIFI_TRIES: u32 = 3;
 /// new system.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ModulePlan {
-    /// The locked modules, the security modules the answers turn on, and every module they
+    /// The locked modules, the modules the boot answers choose, and every module they
     /// hard-need. Without one of them the system cannot be trusted to start or be used, so
     /// a failure stops the install.
     pub vital: Vec<String>,
@@ -188,9 +189,9 @@ pub(crate) struct ModulePlan {
     pub comfort: Vec<String>,
 }
 
-/// Splits the profile modules minus the skipped ones into vital and comfort modules. Without
-/// Secure Boot in the answers, the secure-boot module is skipped too, and without
-/// encryption, the encryption module.
+/// Splits the profile modules minus the skipped ones into vital and comfort modules. The
+/// modules that the boot answers do not choose are skipped too: secure-boot, encryption and
+/// kernel.
 fn module_plan(m: &Machine, answers: &Answers, settings: &Settings) -> Result<ModulePlan, Error> {
     let entries = modules::list(m.host, &settings.system_binary)?;
     for module in &answers.skip {
@@ -200,20 +201,24 @@ fn module_plan(m: &Machine, answers: &Answers, settings: &Settings) -> Result<Mo
             });
         }
     }
-    let security = [
-        (answers.security.secure_boot, SECURE_BOOT_MODULE),
-        (answers.security.encryption, ENCRYPTION_MODULE),
+    let chosen = [
+        (answers.boot.secure_boot, SECURE_BOOT_MODULE),
+        (
+            answers.boot.choice == BootChoice::Encrypted,
+            ENCRYPTION_MODULE,
+        ),
+        (answers.boot.choice == BootChoice::Gaming, KERNEL_MODULE),
     ];
     let skipped = |name: &str| {
         answers.skip.iter().any(|skip| skip == name)
-            || security.iter().any(|(on, module)| !on && *module == name)
+            || chosen.iter().any(|(on, module)| !on && *module == name)
     };
     let mut vital: Vec<String> = entries
         .iter()
         .filter(|entry| entry.locked)
         .map(|entry| entry.name.clone())
         .collect();
-    for (on, module) in security {
+    for (on, module) in chosen {
         if on && entries.iter().any(|entry| entry.name == module) {
             vital.push(module.to_owned());
             vital.extend(modules::requirements(&entries, module));
@@ -356,6 +361,23 @@ fn require_filesystem(m: &Machine, partition: &str, expected: &'static str) -> R
     })
 }
 
+/// Fails unless the kept EFI partition at `row` has room for the kernels.
+fn check_efi_size(
+    m: &Machine,
+    device: &str,
+    row: &parse::TableRow,
+    partition: &str,
+) -> Result<(), Error> {
+    let bytes = (row.last - row.first + 1) * sector_size(m, device)?;
+    if bytes < sizes::MIN_EFI_MIB * sizes::MIB {
+        return Err(Error::EfiTooSmall {
+            partition: partition.to_owned(),
+            mib: bytes / sizes::MIB,
+        });
+    }
+    Ok(())
+}
+
 /// The disk changes, and the owner of the user's home folder when the disk keeps one. Every
 /// home keeps room for the hibernation swap file of `swap_gib`.
 fn plan_disk(
@@ -390,9 +412,15 @@ fn plan_disk(
             home_partition,
         } => {
             let rows = table(m, device)?;
-            for partition in [efi_partition, system_partition, home_partition] {
+            for partition in [system_partition, home_partition] {
                 row(&rows, device, partition)?;
             }
+            check_efi_size(
+                m,
+                device,
+                &row(&rows, device, efi_partition)?,
+                efi_partition,
+            )?;
             require_filesystem(m, efi_partition, "vfat")?;
             require_filesystem(m, home_partition, "ext4")?;
             check_swap_room(m, home_partition, swap_gib)?;
@@ -414,7 +442,12 @@ fn plan_disk(
         } => {
             let sector = sector_size(m, device)?;
             let rows = table(m, device)?;
-            row(&rows, device, efi_partition)?;
+            check_efi_size(
+                m,
+                device,
+                &row(&rows, device, efi_partition)?,
+                efi_partition,
+            )?;
             let home = row(&rows, device, home_partition)?;
             require_filesystem(m, efi_partition, "vfat")?;
             require_filesystem(m, home_partition, "ext4")?;
@@ -537,12 +570,12 @@ fn plan_beside_windows(
         .map_err(Error::NoRoomBesideWindows)?;
     Ok(DiskWork::BesideWindows {
         device: device.to_owned(),
-        efi: found.esp,
         windows: found.windows,
         windows_number: found.windows_number,
         entry,
         layout,
         sector_size: room.sector_size,
+        efi_number: found.efi_number,
         system_number: found.system_number,
         home_number: found.home_number,
     })

@@ -204,6 +204,33 @@ fn an_inayos_disk_offers_the_reinstall_with_its_three_partitions() {
 }
 
 #[test]
+fn the_reinstall_keeps_the_efi_partition_of_inayos_and_refuses_one_too_small_for_kernels() {
+    // Windows made its own EFI partition first.
+    let mut both = inayos_disk("btrfs", "ext4");
+    let children = both["children"].as_array_mut().unwrap();
+    children[0]["label"] = json!("INAYOS-EFI");
+    let windows = part("/dev/vda4", 34, 100 * MIB, Some("vfat"), None, EFI);
+    children.insert(0, windows.clone());
+    let info = disks(&machine(vec![both])).unwrap();
+    let kept = offer(&info[0], Choice::ReinstallKeepHome);
+    assert_eq!(
+        kept.available.as_ref().unwrap().efi.as_deref(),
+        Some("/dev/vda1")
+    );
+
+    let mut shared = inayos_disk("btrfs", "ext4");
+    shared["children"][0] = windows;
+    assert_eq!(
+        reason(
+            &disks(&machine(vec![shared])).unwrap()[0],
+            Choice::ReinstallKeepHome
+        ),
+        "the EFI partition /dev/vda4 has 100 MiB, and InayOS needs 500 MiB to keep its \
+         kernels there"
+    );
+}
+
+#[test]
 fn every_offer_leaves_home_room_for_a_swap_file_as_large_as_the_memory() {
     let host = machine(vec![inayos_disk("btrfs", "ext4")]);
     host.file("/proc/meminfo", "MemTotal:        8000000 kB\n");
@@ -414,19 +441,16 @@ fn windows_disk(windows_fstype: &str) -> Value {
 }
 
 const ESP_LOOK: &str = "/run/inayos-installer/esp";
-const DF: &str = "df --block-size=1 --output=avail /run/inayos-installer/esp";
 const PROBE: &str = "ntfs-3g.probe --readwrite /dev/nvme0n1p3";
 const NTFSRESIZE: &str = "ntfsresize --info --force --no-action --no-progress-bar /dev/nvme0n1p3";
 
-/// The machine with that disk, whose EFI partition holds the Windows Boot Manager and has
-/// 70 MiB free, and whose Windows files take 30 GiB.
+/// The machine with that disk, whose EFI partition holds the Windows Boot Manager, and whose Windows files take 30 GiB.
 fn windows_machine(windows_fstype: &str) -> FakeHost {
     let host = machine(vec![windows_disk(windows_fstype)]);
     host.file(
         &format!("{ESP_LOOK}/EFI/Microsoft/Boot/bootmgfw.efi"),
         "boot manager",
     );
-    host.respond(DF, [ok(&format!("Avail\n{}\n", 70 * MIB))]);
     host.respond(
         NTFSRESIZE,
         [ok(&format!(
@@ -453,30 +477,25 @@ fn a_windows_disk_offers_to_go_beside_windows_and_names_why_the_others_do_not_fi
         "the disk has no ext4 partition"
     );
     let beside = offer(nvme, Choice::BesideWindows);
-    assert_eq!(
-        beside.available,
-        Ok(Partitions {
-            efi: Some("/dev/nvme0n1p1".into()),
-            system: None,
-            home: None,
-        })
-    );
-    // Windows keeps its 30 GiB of files and 20 GiB, home at least 20 GiB, and the system
-    // and home start on 1 MiB boundaries: 179 whole GiB are left for the system.
+    // InayOS gets an EFI partition of its own.
+    assert_eq!(beside.available, Ok(Partitions::default()));
+    // Windows keeps its 30 GiB of files and 20 GiB, home at least 20 GiB, the EFI partition
+    // takes 2 GiB, and each starts on a 1 MiB boundary: 177 whole GiB are left for the
+    // system.
     assert_eq!(
         beside.system_size,
         Some(SizeLimits {
             min_gib: 20,
-            max_gib: 179
+            max_gib: 177
         })
     );
     let windows = beside.windows.as_ref().unwrap();
     assert_eq!(windows.partition, "/dev/nvme0n1p3");
     assert_eq!(windows.size_bytes, 250 * GIB);
-    // With a 50 GiB system, Windows and home share the 200 GiB left evenly.
-    assert_eq!(windows.size_after(50), Some(100 * GIB - MIB));
+    // With a 50 GiB system, Windows and home share the 198 GiB left evenly.
+    assert_eq!(windows.size_after(50), Some(99 * GIB - 2 * MIB));
     assert_eq!(windows.size_after(150), Some(50 * GIB));
-    assert_eq!(windows.size_after(180), None);
+    assert_eq!(windows.size_after(178), None);
     // The EFI partition was mounted read-only and unmounted again.
     let actions = host.actions();
     assert_eq!(
@@ -515,20 +534,13 @@ fn going_beside_windows_is_refused_with_instructions_when_windows_cannot_shrink_
         assert_eq!(beside(&host), fast_startup);
     }
 
-    let host = windows_machine("ntfs");
-    host.respond(DF, [ok(&format!("Avail\n{}\n", 30 * MIB))]);
-    assert_eq!(
-        beside(&host),
-        "the EFI partition /dev/nvme0n1p1 has 30 MiB free, and rEFInd needs 50 MiB"
-    );
-
     let host = machine(vec![windows_disk("ntfs")]);
     assert_eq!(
         beside(&host),
         "the EFI partition /dev/nvme0n1p1 holds no Windows Boot Manager"
     );
 
-    // 215 GiB of files leave Windows 235 GiB, and InayOS needs 40 GiB and the alignment.
+    // 215 GiB of files leave Windows 235 GiB, and InayOS needs 42 GiB and the alignment.
     let host = windows_machine("ntfs");
     host.respond(
         NTFSRESIZE,
@@ -541,7 +553,8 @@ fn going_beside_windows_is_refused_with_instructions_when_windows_cannot_shrink_
     assert_eq!(
         beside(&host),
         "Windows keeps its files and 20 GiB free, which leaves 15.0 GiB, and InayOS needs \
-         40.0 GiB: the system, 20 GiB of home and the 0 GiB hibernation swap file"
+         42.0 GiB: the system, 2 GiB to start it, 20 GiB of home and the 0 GiB hibernation \
+         swap file"
     );
 }
 

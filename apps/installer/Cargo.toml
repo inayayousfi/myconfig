@@ -18,5 +18,6 @@ iced = { version = "0.14.0", default-features = false, features = [
   "fira-sans",
   "canvas",
 ] }
+inayos-theme = { path = "../../crates/theme" }
 # The QR code of the recovery key on the done screen. Only the code matrix is used.
 qrcode = { version = "0.14.1", default-features = false }

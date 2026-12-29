@@ -21,6 +21,8 @@ pub struct FakeSystem {
     creates: RefCell<HashMap<String, PathBuf>>,
     /// Each command line run, in order.
     pub log: RefCell<Vec<String>>,
+    /// Whether the EFI system partition has no room for another copy.
+    pub full: RefCell<bool>,
     /// What the person types when asked for a secret, or None when they give no answer.
     pub secret: RefCell<Option<String>>,
 }
@@ -151,6 +153,9 @@ impl System for FakeSystem {
     }
 
     fn write_atomic(&self, path: &Path, contents: &[u8], _mode: u32) -> io::Result<()> {
+        if *self.full.borrow() && path.starts_with("/efi/EFI") {
+            return Err(io::ErrorKind::StorageFull.into());
+        }
         self.files
             .borrow_mut()
             .insert(path.to_owned(), contents.to_vec());

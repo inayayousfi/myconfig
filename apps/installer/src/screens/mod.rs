@@ -1,12 +1,12 @@
 //! The installer's screens. Each screen owns the state of its answers, turns its messages and
 //! keys into new state, and draws itself. A screen never acts on the machine: it returns an
 //! `Effect` that the app carries out.
+pub mod boot;
 pub mod disk;
 pub mod keyboard;
 pub mod list;
 pub mod modules;
 pub mod progress;
-pub mod security;
 pub mod summary;
 pub mod user;
 pub mod wifi;
@@ -22,7 +22,7 @@ pub enum Screen {
     Keyboard,
     Wifi,
     Disk,
-    Security,
+    Boot,
     User,
     Modules,
     Summary,
@@ -36,7 +36,7 @@ const FORM: [Screen; 7] = [
     Screen::Keyboard,
     Screen::Wifi,
     Screen::Disk,
-    Screen::Security,
+    Screen::Boot,
     Screen::User,
     Screen::Modules,
     Screen::Summary,
@@ -49,7 +49,7 @@ impl Screen {
             Screen::Keyboard => "keyboard",
             Screen::Wifi => "wifi",
             Screen::Disk => "disk",
-            Screen::Security => "security",
+            Screen::Boot => "boot",
             Screen::User => "user",
             Screen::Modules => "modules",
             Screen::Summary => "summary",
@@ -64,7 +64,7 @@ impl Screen {
             Screen::Keyboard => "Keyboard and language",
             Screen::Wifi => "Wi-Fi",
             Screen::Disk => "Disk",
-            Screen::Security => "Secure Boot and encryption",
+            Screen::Boot => "How this computer starts",
             Screen::User => "You and this computer",
             Screen::Modules => "What to install",
             Screen::Summary => "Check and install",
@@ -219,7 +219,7 @@ mod tests {
                 Screen::Keyboard,
                 Screen::Wifi,
                 Screen::Disk,
-                Screen::Security,
+                Screen::Boot,
                 Screen::User,
                 Screen::Modules,
                 Screen::Summary
@@ -230,7 +230,7 @@ mod tests {
             [
                 Screen::Keyboard,
                 Screen::Disk,
-                Screen::Security,
+                Screen::Boot,
                 Screen::User,
                 Screen::Modules,
                 Screen::Summary

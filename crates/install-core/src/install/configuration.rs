@@ -95,6 +95,9 @@ pub(crate) const COMFORT_FAILED: &str = "Some optional InayOS modules failed. Th
 const FIRMWARE_DEFAULT_DB: &str =
     "/sys/firmware/efi/efivars/dbDefault-8be4df61-93ca-11d2-aa0d-00e098032b8c";
 
+/// The certificates of others that sbctl enrolls beside its own keys, in the new system.
+const CUSTOM_KEYS: &str = "/var/lib/sbctl/keys/custom/db";
+
 /// Enrolls the keys that the secure-boot module created and signed every boot file with.
 /// It comes after the whole install passed, because from then on the firmware refuses the
 /// unsigned installer stick, so a failed install could not be retried from it.
@@ -107,6 +110,10 @@ fn enroll_keys(m: &Machine) -> Result<(), Error> {
     // fails.
     if m.host.exists(Path::new(FIRMWARE_DEFAULT_DB)) {
         enroll = enroll.args(["--firmware-builtin"]);
+    }
+    // The kernel module puts CachyOS's certificate there, which the signed kernel needs.
+    if m.exists(&in_target(CUSTOM_KEYS)) {
+        enroll = enroll.arg("--custom");
     }
     m.run(enroll)?;
     if inventory::secure_boot_setup_mode(m.host)? {

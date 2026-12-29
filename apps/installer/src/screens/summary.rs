@@ -4,10 +4,10 @@ use iced::{
     Element, Length, Task,
     widget::{Column, column, scrollable, text, text_input},
 };
-use inayos_install_core::{Answers, Choice, Disk, inventory::DiskInfo, sizes};
+use inayos_install_core::{Answers, BootChoice, Choice, Disk, inventory::DiskInfo, sizes};
 
 use super::disk::{describe_disk, gib, shrink_line};
-use crate::theme;
+use inayos_theme as theme;
 
 /// The word that enables Install.
 pub const CONFIRMATION: &str = "erase";
@@ -160,23 +160,18 @@ pub fn disk_actions(disk: &Disk, info: Option<&DiskInfo>) -> Vec<String> {
                 || "a system partition (Btrfs)".to_owned(),
                 |gib| format!("a {gib} GiB system partition (Btrfs)"),
             );
-            let efi = offer
-                .and_then(|offer| offer.available.as_ref().ok())
-                .and_then(|partitions| partitions.efi.as_deref())
-                .map_or_else(String::new, |efi| format!(" {efi}"));
             vec![
                 format!("Installs InayOS beside Windows on {named}. No Windows file is erased."),
                 shrink.unwrap_or_else(|| {
                     "Shrinks the Windows partition, keeping its files and 20 GiB free.".to_owned()
                 }),
                 format!(
-                    "Creates {system} and a home partition (ext4) in the free space after the \
-                     Windows partition."
+                    "Creates a 2 GiB EFI partition, {system} and a home partition (ext4) in the \
+                     free space after the Windows partition."
                 ),
-                format!(
-                    "Reuses the EFI partition{efi} without formatting it. Windows keeps starting \
-                     from its own firmware boot entry."
-                ),
+                "Leaves the EFI partition of Windows alone. Windows keeps starting from its own \
+                 firmware boot entry."
+                    .to_owned(),
             ]
         }
     }
@@ -200,17 +195,21 @@ pub fn overview(answers: &Answers) -> Vec<String> {
     if let Some(wifi) = &answers.wifi {
         lines.push(format!("Wi-Fi: {}.", wifi.ssid));
     }
-    lines.push(if answers.security.secure_boot {
+    lines.push(match answers.boot.choice {
+        BootChoice::Gaming => "Start: Gaming, for games with an anti-cheat. No hibernation, and \
+                               the disk is not encrypted."
+            .to_owned(),
+        BootChoice::Encrypted => "Start: Encrypted. The TPM opens the disk at start, and the end \
+                                  of the install shows the recovery key."
+            .to_owned(),
+        BootChoice::Classic => {
+            "Start: Classic, with hibernation. The disk is not encrypted.".to_owned()
+        }
+    });
+    lines.push(if answers.boot.secure_boot {
         "Secure Boot: on, with this computer's own keys enrolled in the firmware.".to_owned()
     } else {
         "Secure Boot: off.".to_owned()
-    });
-    lines.push(if answers.security.encryption {
-        "Encryption: on. The TPM opens the disk at start, and the end of the install shows the \
-         recovery key."
-            .to_owned()
-    } else {
-        "Encryption: off.".to_owned()
     });
     lines.push(if answers.skip.is_empty() {
         "Modules: all of them.".to_owned()
@@ -288,15 +287,11 @@ mod tests {
     }
 
     #[test]
-    fn beside_windows_names_how_much_windows_shrinks_and_the_reused_efi_partition() {
+    fn beside_windows_names_how_much_windows_shrinks_and_what_is_created() {
         let mut info = disk();
         info.offers[3] = inayos_install_core::inventory::Offer {
             choice: inayos_install_core::Choice::BesideWindows,
-            available: Ok(inayos_install_core::inventory::Partitions {
-                efi: Some("/dev/vda1".into()),
-                system: None,
-                home: None,
-            }),
+            available: Ok(inayos_install_core::inventory::Partitions::default()),
             system_size: None,
             windows: Some(windows_shrink()),
         };
@@ -314,10 +309,10 @@ mod tests {
                  Windows file is erased.",
                 "The Windows partition /dev/vda3 shrinks by 60.0 GiB, from 100.0 GiB to 40.0 \
                  GiB. Its files stay.",
-                "Creates a 30 GiB system partition (Btrfs) and a home partition (ext4) in the \
-                 free space after the Windows partition.",
-                "Reuses the EFI partition /dev/vda1 without formatting it. Windows keeps \
-                 starting from its own firmware boot entry.",
+                "Creates a 2 GiB EFI partition, a 30 GiB system partition (Btrfs) and a home \
+                 partition (ext4) in the free space after the Windows partition.",
+                "Leaves the EFI partition of Windows alone. Windows keeps starting from its own \
+                 firmware boot entry.",
             ]
         );
     }

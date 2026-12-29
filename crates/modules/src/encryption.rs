@@ -1,6 +1,6 @@
 //! The boot of an encrypted InayOS: the initramfs opens the LUKS2 volumes with the TPM, and
-//! mkinitcpio builds a unified kernel image on the EFI system partition, which rEFInd
-//! starts because it cannot read the encrypted root. The InayOS installer creates the
+//! mkinitcpio builds a unified kernel image on the EFI system partition, which
+//! systemd-boot starts because it cannot read the encrypted root. The InayOS installer creates the
 //! volumes and writes `/etc/crypttab.initramfs` and `/etc/kernel/cmdline`; this module
 //! builds the boot from them. A user unit reminds at each login that the copy of the
 //! recovery key is still in the home folder.
@@ -32,9 +32,9 @@ const PACKAGES: &[Package] = &[Package::SystemdUkify, Package::Tpm2Tss, Package:
 const CRYPTTAB: &str = "/etc/crypttab.initramfs";
 /// The EFI system partition, where the InayOS installer mounts it.
 const ESP: &str = "/efi";
-const UKI_FOLDER: &str = "/efi/EFI/Linux";
+const UKI_FOLDER: &str = "/efi/EFI/inayos";
 /// The unified kernel image that the linux preset builds.
-pub(crate) const UKI: &str = "/efi/EFI/Linux/inayos-linux.efi";
+pub(crate) const UKI: &str = "/efi/EFI/inayos/normal.efi";
 /// The files that change what mkinitcpio builds, so a change to them rebuilds it.
 const INITRAMFS_INPUTS: [&str; 2] = [
     "/etc/mkinitcpio.conf.d/inayos-encryption.conf",
@@ -65,7 +65,7 @@ fn exists(ctx: &Context, path: &str) -> ModuleResult<bool> {
 }
 
 /// Whether the root is on the encrypted volumes that the InayOS installer set up.
-fn encrypted_root(ctx: &Context) -> ModuleResult<bool> {
+pub(crate) fn encrypted_root(ctx: &Context) -> ModuleResult<bool> {
     Ok(exists(ctx, CRYPTTAB)? && exists(ctx, KERNEL_CMDLINE)?)
 }
 
@@ -177,10 +177,7 @@ impl Module for Encryption {
         }
         check_root(ctx)?;
         if !ctx.succeeds(cmd!(ctx.shell, "sudo test -f {UKI}"))? {
-            return Err(format!(
-                "{UKI} is missing, so rEFInd has nothing to start the encrypted system with"
-            )
-            .into());
+            return Err(format!("{UKI} is missing, so nothing starts the encrypted system").into());
         }
         let missing = images_without(ctx, CRYPTSETUP)?;
         if !missing.is_empty() {

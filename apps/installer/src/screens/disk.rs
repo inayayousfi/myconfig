@@ -11,7 +11,7 @@ use inayos_install_core::{
 };
 
 use super::{Field, Focus, Key, Reply, list};
-use crate::theme;
+use inayos_theme as theme;
 
 /// The system sizes offered as one click each, in GiB.
 pub const PRESETS: [u64; 4] = [50, 100, 150, 200];

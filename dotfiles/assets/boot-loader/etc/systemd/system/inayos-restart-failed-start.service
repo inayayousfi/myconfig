@@ -1,0 +1,16 @@
+# InayOS boot loader: a changed system that lands in emergency mode restarts by itself, so
+# its tries run out and the previous system starts without anyone at the keyboard. The
+# variable exists only while systemd-boot counts the tries of this start. A system that
+# already worked stays in emergency mode, where it can be repaired.
+[Unit]
+Description=Restart after a failed start of a changed system
+DefaultDependencies=no
+ConditionPathExists=/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sleep 20
+ExecStart=/usr/bin/systemctl reboot --force
+
+[Install]
+WantedBy=emergency.target

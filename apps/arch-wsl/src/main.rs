@@ -92,7 +92,6 @@ mod tests {
             "axidev-osk",
             "ghostty",
             "kde-plasma",
-            "refind",
             "kanata",
             "kanata-kde",
             "handy",

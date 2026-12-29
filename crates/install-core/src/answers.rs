@@ -32,7 +32,7 @@ pub struct Answers {
     /// The Wi-Fi network the live system connects to before the install, when there is one.
     pub wifi: Option<Wifi>,
     pub disk: Disk,
-    pub security: Security,
+    pub boot: Boot,
     pub user: User,
     /// Profile module names not to install.
     pub skip: Vec<String>,
@@ -110,9 +110,23 @@ impl Disk {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Security {
+pub struct Boot {
+    pub choice: BootChoice,
     pub secure_boot: bool,
-    pub encryption: bool,
+}
+
+/// How the system starts, as `[boot]` `choice` names it. The signed kernel and encryption
+/// exclude each other, so one choice covers both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BootChoice {
+    /// The signed kernel that games with an anti-cheat need, without hibernation.
+    Gaming,
+    /// Arch's kernel on encrypted partitions that the TPM opens.
+    Encrypted,
+    /// Arch's kernel, without encryption.
+    #[default]
+    Classic,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -227,7 +241,7 @@ struct RawAnswers {
     network: RawNetwork,
     disk: RawDisk,
     #[serde(default)]
-    security: RawSecurity,
+    boot: RawBoot,
     user: RawUser,
     #[serde(default, skip_serializing_if = "RawModules::is_empty")]
     modules: RawModules,
@@ -301,11 +315,11 @@ struct RawDisk {
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct RawSecurity {
+struct RawBoot {
+    #[serde(default)]
+    choice: BootChoice,
     #[serde(default)]
     secure_boot: bool,
-    #[serde(default)]
-    encryption: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -384,9 +398,9 @@ impl From<&Answers> for RawAnswers {
                     .map(|password| password.0.clone()),
             },
             disk,
-            security: RawSecurity {
-                secure_boot: answers.security.secure_boot,
-                encryption: answers.security.encryption,
+            boot: RawBoot {
+                choice: answers.boot.choice,
+                secure_boot: answers.boot.secure_boot,
             },
             user: RawUser {
                 full_name: answers.user.full_name.clone(),
@@ -670,9 +684,9 @@ impl RawAnswers {
             hostname: self.hostname,
             wifi,
             disk,
-            security: Security {
-                secure_boot: self.security.secure_boot,
-                encryption: self.security.encryption,
+            boot: Boot {
+                choice: self.boot.choice,
+                secure_boot: self.boot.secure_boot,
             },
             user: User {
                 full_name: user.full_name,
@@ -706,9 +720,9 @@ choice = "wipe-disk"
 device = "/dev/vda"
 system_size_gib = 150
 
-[security]
+[boot]
+choice = "gaming"
 secure_boot = false
-encryption = false
 
 [user]
 full_name = "Tester"
@@ -748,6 +762,7 @@ skip = ["login"]
                 system_size_gib: 150
             }
         );
+        assert_eq!(answers.boot.choice, BootChoice::Gaming);
         assert_eq!(answers.user.authorized_keys, ["ssh-ed25519 AAAA test"]);
         assert_eq!(answers.skip, ["login"]);
         assert_eq!(
@@ -767,7 +782,7 @@ skip = ["login"]
         assert_eq!(answers.timezone, "UTC");
         assert_eq!(answers.xkb_layout, None);
         assert_eq!(answers.wifi, None);
-        assert_eq!(answers.security, Security::default());
+        assert_eq!(answers.boot, Boot::default());
         assert!(answers.skip.is_empty() && answers.questions.is_empty());
         assert!(answers.user.authorized_keys.is_empty());
     }

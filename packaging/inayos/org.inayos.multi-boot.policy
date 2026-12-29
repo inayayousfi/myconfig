@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>InayOS</vendor>
+  <!-- Whoever sits at the computer may already restart it, so choosing the next start asks
+       for no password. -->
+  <action id="org.inayos.multi-boot.choose">
+    <description>Choose the system of the next start</description>
+    <message>Authentication is required to choose the system of the next start</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/inayos-multi-boot</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">choose</annotate>
+  </action>
+</policyconfig>

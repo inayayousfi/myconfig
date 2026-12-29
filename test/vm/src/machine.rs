@@ -69,11 +69,20 @@ impl Machine {
         // guest has exactly the devices below.
         args.push(["-nodefaults", "-name", &format!("inayos-{}", self.os)]);
         if secure {
-            args.push(["-machine", "q35,accel=kvm,smm=on"]);
+            if windows {
+                args.push(["-machine", "q35,accel=kvm,smm=on"]);
+            } else {
+                // The anti-cheats of games need an IOMMU, which needs the split irqchip.
+                args.push(["-machine", "q35,accel=kvm,smm=on,kernel-irqchip=split"]);
+                args.push(["-device", "intel-iommu,intremap=on"]);
+            }
             args.push(["-global", "driver=cfi.pflash01,property=secure,value=on"]);
         } else {
             args.push(["-machine", "q35,accel=kvm"]);
         }
+        // After a resume from hibernation, Linux feeds the chipset's watchdog without setting its
+        // time again. QEMU's watchdog then has its default 2.4 seconds, and resets the guest.
+        args.push(["-global", "ICH9-LPC.noreboot=on"]);
         // The host CPU model carries the AMD-V or VT-x flag, which WSL in Windows needs.
         if !self.deep_sleep {
             args.push(["-global", "ICH9-LPC.disable_s3=1"]);

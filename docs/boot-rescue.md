@@ -64,4 +64,4 @@ When Claude cannot run, or each time it ends, Ctrl-C included, the console print
 
 The kernel hangs tty9 up when the program that owns it ends, so the console opens tty9 again for each program it runs.
 
-The console cannot help with a failure before the system's own root file system starts, such as a missing root disk or a broken initramfs, because the program lives on that file system. The boot guard's "Previous system" entry in rEFInd covers those failures where the boot guard runs (see `docs/boot-guard.md`).
+The console cannot help with a failure before the system's own root file system starts, such as a missing root disk or a broken initramfs, because the program lives on that file system. The return to the previous system covers those failures (see `docs/boot-loader.md`). A changed system that lands in emergency mode restarts after 20 seconds, console or not.

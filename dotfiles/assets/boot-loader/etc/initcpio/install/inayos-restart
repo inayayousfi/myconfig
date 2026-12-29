@@ -1,0 +1,15 @@
+#!/bin/bash
+# InayOS boot loader: adds inayos-restart-failed-start.service to the initramfs.
+
+build() {
+    local unit=inayos-restart-failed-start.service
+    add_file "/etc/systemd/system/$unit" "/usr/lib/systemd/system/$unit"
+    add_symlink "/usr/lib/systemd/system/emergency.target.wants/$unit" "../$unit"
+    add_binary sleep
+}
+
+help() {
+    cat <<HELPEOF
+Restarts a changed system that lands in emergency mode, so the previous system can start.
+HELPEOF
+}

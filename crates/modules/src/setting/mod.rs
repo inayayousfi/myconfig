@@ -46,10 +46,12 @@ mod gsettings;
 mod initramfs_hook;
 mod json_key;
 mod kde_key;
+mod kernel_option;
 mod kwin_rule;
 mod login_shell;
 mod look_and_feel;
 mod machine_path_entry;
+mod pacman_repository;
 mod plasma_panels;
 pub(crate) mod registry_value;
 mod rustup_default;
@@ -128,6 +130,10 @@ pub enum Setting {
     InitramfsHook {
         hook: String,
     },
+    /// An option of the kernel, in `/etc/kernel/cmdline`.
+    KernelOption {
+        name: String,
+    },
     /// An extension installed in VSCodium or VS Code, through the editor's `command`.
     VscodiumExtension {
         id: String,
@@ -146,6 +152,10 @@ pub enum Setting {
     },
     /// A window rule named in KWin's rule list, which only exists or not.
     KwinRule {
+        name: String,
+    },
+    /// A repository of Arch's mirrors that `/etc/pacman.conf` reads, which only exists or not.
+    PacmanRepository {
         name: String,
     },
 }
@@ -227,6 +237,7 @@ impl Setting {
             }
             Self::TaskbarAutoHide => Box::new(taskbar_auto_hide::TaskbarAutoHide),
             Self::InitramfsHook { hook } => Box::new(initramfs_hook::InitramfsHook { hook }),
+            Self::KernelOption { name } => Box::new(kernel_option::KernelOption { name }),
             Self::VscodiumExtension { id, editor } => {
                 Box::new(vscodium_extension::VscodiumExtension { id, editor })
             }
@@ -235,6 +246,9 @@ impl Setting {
                 Box::new(controlled_folder_access_app::ControlledFolderAccessApp { path })
             }
             Self::KwinRule { name } => Box::new(kwin_rule::KwinRule { name }),
+            Self::PacmanRepository { name } => {
+                Box::new(pacman_repository::PacmanRepository { name })
+            }
         }
     }
 

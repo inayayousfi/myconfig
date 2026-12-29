@@ -10,7 +10,7 @@ use inayos_install_core::{
 };
 
 use super::{Field, Focus, Key, Reply, list};
-use crate::theme;
+use inayos_theme as theme;
 
 /// The computer name until the user types another.
 pub const DEFAULT_HOSTNAME: &str = "inayos";

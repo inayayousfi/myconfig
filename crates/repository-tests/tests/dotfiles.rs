@@ -288,28 +288,6 @@ assert(frame[1].value == 4 and frame[2].value == -4)
 }
 
 #[test]
-fn the_refind_theme_keeps_its_historical_minimal_layout() {
-    let root = dotfiles().join("assets/refind/refind");
-    assert!(has_line(root.join("global.conf"), "enable_mouse true"));
-    let theme = root.join("themes/black-pink/theme.conf");
-    assert!(has_line(&theme, "banner themes/black-pink/banner.png"));
-    assert!(has_line(
-        &theme,
-        "hideui hints,label,singleuser,arrows,badges"
-    ));
-    for line in lines(&theme) {
-        assert!(
-            !line.starts_with("icons_dir") && !line.starts_with("showtools"),
-            "the theme overrides built-in icons or tools: {line}"
-        );
-    }
-    assert!(
-        !root.join("themes/black-pink/icons").exists(),
-        "the theme ships custom icons"
-    );
-}
-
-#[test]
 fn the_user_services_are_valid() {
     let scratch = Scratch::new("units");
     let unit = |package: &str, name: &str| {
@@ -419,9 +397,21 @@ fn the_plasma_layout_script_records_its_version_and_defers_without_plasma() {
     .unwrap();
     let applets = home.join(".config/plasma-org.kde.plasma.desktop-appletsrc");
     fs::write(&applets, "default panel configuration\n").unwrap();
+    // This Plasma loads its desktops only after `$HOME/checks-left` checks, and loses the bars
+    // of a script that comes before.
     program(
         &bin.join("qdbus6"),
-        "if [ \"$#\" -eq 2 ]; then exit \"${INAYOS_PLASMA_DBUS_STATUS:-0}\"; fi\nprintf '%s\\n' \"${INAYOS_PLASMA_EVALUATE_OUTPUT:-INAYOS_PLASMA_LAYOUT=ok:version=7:screens=2}\"",
+        r#"if [ "$#" -eq 2 ]; then exit "${INAYOS_PLASMA_DBUS_STATUS:-0}"; fi
+left="$(cat "$HOME/checks-left" 2>/dev/null || echo 0)"
+case "$4" in
+    *INAYOS_PLASMA_LAYOUT*)
+        [ "$left" -eq 0 ] || touch "$HOME/lost-bars"
+        printf '%s\n' "${INAYOS_PLASMA_EVALUATE_OUTPUT:-INAYOS_PLASMA_LAYOUT=ok:version=7:screens=2}"
+        ;;
+    *)
+        if [ "$left" -eq 0 ]; then echo true; else echo false; echo $((left - 1)) >"$HOME/checks-left"; fi
+        ;;
+esac"#,
     );
     let layout = |variables: &[(&str, &str)]| {
         let mut command = Command::new("bash");
@@ -443,7 +433,24 @@ fn the_plasma_layout_script_records_its_version_and_defers_without_plasma() {
             .collect::<Vec<_>>()
     };
 
+    // A layout that never reached Plasma must stay the first one, which sets the wallpaper.
+    fs::write(home.join("checks-left"), "1000").unwrap();
+    assert_eq!(
+        layout(&[("INAYOS_PLASMA_LOAD_SECONDS", "0")]).status.code(),
+        Some(75)
+    );
+    assert!(
+        !home
+            .join(".local/state/inayos/plasma-layout-version")
+            .exists()
+    );
+
+    fs::write(home.join("checks-left"), "2").unwrap();
     assert!(layout(&[]).status.success());
+    assert!(
+        !home.join("lost-bars").exists(),
+        "the layout ran before Plasma had loaded its desktops"
+    );
     assert_eq!(
         text(home.join(".local/state/inayos/plasma-layout-version")).trim(),
         "7"

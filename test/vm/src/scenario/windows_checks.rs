@@ -80,7 +80,7 @@ fn windows_and_efi(partitions: &[Partition]) -> Option<(&Partition, &Partition)>
 /// Compares the partitions of the Windows disk before and after an install beside Windows.
 /// The Windows partition must keep its start and unique GUID and get smaller, the EFI system
 /// partition must keep its filesystem, every other earlier partition must stay as it was, and
-/// a Btrfs and an ext4 partition must follow Windows. Returns how much Windows shrank, or the
+/// a FAT, a Btrfs and an ext4 partition must follow Windows. Returns how much Windows shrank, or the
 /// problem.
 pub fn beside_windows_problem(before: &[Partition], after: &[Partition]) -> Result<String, String> {
     let (windows, efi) = windows_and_efi(before)
@@ -127,7 +127,7 @@ pub fn beside_windows_problem(before: &[Partition], after: &[Partition]) -> Resu
             ));
         }
     }
-    for filesystem in ["btrfs", "ext4"] {
+    for filesystem in ["vfat", "btrfs", "ext4"] {
         if !after
             .iter()
             .any(|partition| partition.filesystem == filesystem && partition.start > windows.start)
@@ -193,7 +193,7 @@ mod tests {
     fn the_boot_entry_number_comes_from_the_line_with_the_label() {
         let listing = "BootCurrent: 0004\nBootOrder: 0004,0003\n\
                        Boot0003* Windows Boot Manager\tHD(1,GPT,...)/\\EFI\\Microsoft\n\
-                       Boot0004* rEFInd Boot Manager\tHD(1,GPT,...)\n";
+                       Boot0004* InayOS\tHD(1,GPT,...)\n";
         assert_eq!(
             boot_entry_number(listing, WINDOWS_BOOT_MANAGER),
             Some("0003")
@@ -217,8 +217,9 @@ mod tests {
             "2048 314572800 sda1 vfat 1a2b-p1 {efi_uuid}\n\
              616448 16777216 sda2 - 1a2b-p2 -\n\
              649216 {windows_bytes} sda3 ntfs 1a2b-p3 0A1B2C3D4E5F\n\
-             200000000 161061273600 sda4 btrfs 1a2b-p4 aaaa\n\
-             514572800 32212254720 sda5 ext4 1a2b-p5 bbbb\n"
+             195000000 2147483648 sda4 vfat 1a2b-p4 cccc\n\
+             200000000 161061273600 sda5 btrfs 1a2b-p5 aaaa\n\
+             514572800 32212254720 sda6 ext4 1a2b-p6 bbbb\n"
         )
     }
 

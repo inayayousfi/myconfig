@@ -4,7 +4,7 @@ use iced::{
     widget::{Column, Id, button, operation, scrollable, text},
 };
 
-use crate::theme;
+use inayos_theme as theme;
 
 /// The row after moving `by` rows from `selected`, kept inside a list of `len` rows. With no
 /// selection, Down selects the first row and Up the last.

@@ -6,7 +6,9 @@ The module gives the system a swap file to hibernate into: `/home/swapfile` on t
 
 systemd hibernates into the swap file and writes its location to the `HibernateLocation` firmware variable. The `systemd` hook of the initramfs reads that variable and resumes, so the kernel needs no `resume=` option. On an encrypted system, the initramfs opens the home volume before it resumes, because `/etc/crypttab.initramfs` lists it, as `docs/encryption.md` describes.
 
-The InayOS installer locks the module, so every install has it. The installer and the USB stick's live terminals refuse to write to a disk whose InayOS is hibernated, as `docs/installer.md` describes. The installer also checks that every home it creates or keeps has room for the swap file. The USB stick masks `systemd-hibernate-clear.service`, which would otherwise delete `HibernateLocation` when the stick starts on a hibernated machine. The variable is the only sign of an encrypted hibernated InayOS that the stick can read, and the hibernated system needs it to resume, as `test/usb/README.md` describes.
+The signed kernel of `docs/kernel.md` cannot hibernate. On it, the module does nothing and says so in a note.
+
+The InayOS installer locks the module, so every install runs it. The installer and the USB stick's live terminals refuse to write to a disk whose InayOS is hibernated, as `docs/installer.md` describes. The installer also checks that every home it creates or keeps has room for the swap file. The USB stick masks `systemd-hibernate-clear.service`, which would otherwise delete `HibernateLocation` when the stick starts on a hibernated machine. The variable is the only sign of an encrypted hibernated InayOS that the stick can read, and the hibernated system needs it to resume, as `test/usb/README.md` describes.
 
 ## Files
 

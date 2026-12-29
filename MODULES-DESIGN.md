@@ -171,7 +171,7 @@ A run has one of two modes, which the interface sets with `Context::with_run_mod
 
 - **Live** is the default. Changes take effect on the running system: services start, and the running desktop reloads its settings.
 
-- **Installer** runs inside a never-booted system, as the new user, through `arch-chroot -S -u <user> /mnt env SYSTEMD_OFFLINE=1 inayos-setup install --installer-mode`. That system has no service manager, login manager or session bus of its own, and the system around the chroot is the installer's. Installer mode therefore only installs packages, writes files and enables services, and the installed system starts everything when it boots. The installer verifies in the same mode with `inayos-setup verify --installer-mode`.
+- **Installer** runs inside a never-booted system, as the new user, through `arch-chroot -S -u <user> /mnt`, as `inayos-setup install --installer-mode` with `SYSTEMD_OFFLINE=1`. That system has no service manager, login manager or session bus of its own, and the system around the chroot is the installer's. Installer mode therefore only installs packages, writes files and enables services, and the installed system starts everything when it boots. The installer verifies in the same mode with `inayos-setup verify --installer-mode`.
 
 In installer mode:
 

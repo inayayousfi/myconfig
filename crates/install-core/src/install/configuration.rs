@@ -127,15 +127,19 @@ fn in_target(path: &str) -> std::path::PathBuf {
 }
 
 /// `inayos` run as `user` in the new system: no login session, a cleared environment, and
-/// systemd told it runs offline. `arch-chroot -S` mounts an empty `/tmp` that only root can
-/// write, so temporary files go to `/var/tmp`.
+/// systemd told it runs offline. `arch-chroot -S` mounts a small, empty `/tmp` that only root
+/// can write, so temporary files go to `/var/tmp`. Programs that use `/tmp` whatever `TMPDIR`
+/// says, such as `dbus-daemon` for its socket, need it open to everyone, as on any system.
 fn as_user(user: &str) -> Command {
     Command::action("arch-chroot").args([
         "-S",
         "-u",
         user,
         TARGET,
-        "env",
+        "sh",
+        "-c",
+        "sudo chmod 1777 /tmp && exec env \"$@\"",
+        "sh",
         "SYSTEMD_OFFLINE=1",
         "TMPDIR=/var/tmp",
         SYSTEM_BINARY,

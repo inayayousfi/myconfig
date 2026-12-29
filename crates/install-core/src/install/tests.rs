@@ -13,7 +13,7 @@ const WIFI_PASSWORD: &str = "w1fi-pass";
 macro_rules! inayos {
     ($args:literal) => {
         concat!(
-            "arch-chroot -S -u tester /mnt env SYSTEMD_OFFLINE=1 TMPDIR=/var/tmp /usr/bin/inayos-setup ",
+            "arch-chroot -S -u tester /mnt sh -c 'sudo chmod 1777 /tmp && exec env \"$@\"' sh SYSTEMD_OFFLINE=1 TMPDIR=/var/tmp /usr/bin/inayos-setup ",
             $args
         )
     };

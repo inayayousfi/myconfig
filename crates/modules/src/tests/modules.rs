@@ -2275,6 +2275,13 @@ case "$1" in
 esac"#,
     );
     sandbox.fake("bsdtar", "printf 'MZ signed systemd-boot'");
+    // Like the real program, prints the options, then the repositories, those of the included
+    // file too. The real one also merges that file's `[options]` into the first.
+    sandbox.fake(
+        "pacman-conf",
+        r#"printf '[options]\nArchitecture = x86_64\n'
+cd "$INAYOS_TEST_ROOT/system/etc" && grep -hv '^Include' pacman.conf pacman.d/inayos-cachyos.conf"#,
+    );
 }
 
 const SIGNED_MODULES: [&dyn Module; 2] = [&crate::Kernel::CachyosSigned, &crate::BootLoader];

@@ -1,11 +1,11 @@
 ---
 name: idea-to-done
-description: Load at the start of a conversation where I bring an idea of something to build or change that we need to discuss before it is done, and in the middle of one when a request grows into such an idea.
+description: Load when I want something made or changed, and we still have to think to turn my intention into a clear goal, one you could reach and check without guessing what I want. Also load it in the middle of a conversation, as soon as a small request grows into this.
 ---
 
 # idea-to-done
 
-An idea becomes done work in one conversation: we frame the whole problem, agree on done and its side effects before my go, and then the doing is yours until done holds.
+An intention becomes done work in one conversation: we frame the whole problem, agree on done and its side effects before my go, and then the doing is yours until done holds.
 
 ## The whole problem
 

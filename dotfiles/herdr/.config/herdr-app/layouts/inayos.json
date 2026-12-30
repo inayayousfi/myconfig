@@ -110,6 +110,18 @@
             8
           ],
           "gap": 8
+        },
+        {
+          "id": "scrollbar",
+          "type": "block",
+          "content": {
+            "mod": "inayos-scrollbar"
+          },
+          "size": {
+            "px": 20
+          },
+          "min": 20,
+          "max": 20
         }
       ]
     },

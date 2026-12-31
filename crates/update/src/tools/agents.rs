@@ -51,12 +51,29 @@ pub const PI: Update = Update {
     run: |system| run(system, "pi", &["update", "--all", "--no-approve"]),
 };
 
+fn update_antigravity(system: &System) -> SystemResult {
+    run(system, "agy", &["update"])?;
+    // The shared server and the Remote Control daemon keep the previous binary in memory.
+    run(system, "agy", &["server", "restart", "--wait"])?;
+    let unit = system
+        .home
+        .join(".config/systemd/user/antigravity-cli-daemon.service");
+    if unit.exists() && system.find_program("systemctl").is_ok() {
+        let sh = system.shell;
+        system.run_in_terminal(cmd!(
+            sh,
+            "systemctl --user try-restart antigravity-cli-daemon.service"
+        ))?;
+    }
+    Ok(())
+}
+
 pub const ANTIGRAVITY: Update = Update {
     name: "antigravity",
     sudo: false,
     title: "Antigravity",
     present: |system| found(system, "agy"),
-    run: |system| run(system, "agy", &["update"]),
+    run: update_antigravity,
 };
 
 /// Each Playwright version wants its own Chromium, so this follows the Bun packages.

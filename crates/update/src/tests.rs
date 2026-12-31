@@ -107,7 +107,12 @@ fn missing_tools_are_skipped_and_a_failure_stops_no_other_update() {
     assert!(report.lines[1].starts_with("✗ Claude Code: "));
     assert_eq!(
         machine.calls(),
-        ["paru -Syu --noconfirm", "claude update", "agy update"]
+        [
+            "paru -Syu --noconfirm",
+            "claude update",
+            "agy update",
+            "agy server restart --wait",
+        ]
     );
 
     agent("claude", 0);
@@ -117,6 +122,29 @@ fn missing_tools_are_skipped_and_a_failure_stops_no_other_update() {
         machine
             .calls()
             .contains(&"pi update --all --no-approve".to_owned())
+    );
+}
+
+#[test]
+fn antigravity_restarts_its_remote_control_service_when_installed() {
+    let machine = Machine::new("antigravity");
+    machine.program(&machine.home.join(".local/bin/agy"), "exit 0");
+    machine.fake("systemctl", "exit 0");
+    let unit = machine
+        .home
+        .join(".config/systemd/user/antigravity-cli-daemon.service");
+    fs::create_dir_all(unit.parent().unwrap()).unwrap();
+    fs::write(&unit, "").unwrap();
+
+    let report = machine.update(&[&ANTIGRAVITY]);
+    assert!(!report.failed, "{:?}", report.lines);
+    assert_eq!(
+        machine.calls(),
+        [
+            "agy update",
+            "agy server restart --wait",
+            "systemctl --user try-restart antigravity-cli-daemon.service",
+        ]
     );
 }
 

@@ -375,12 +375,16 @@ function updateFullscreenLayer(window) {
     }
 }
 
+// KWin's lock screen reports normalWindow without fullScreen, with moveable
+// false, and writing frameGeometry bypasses isMovable, so fixed-position
+// windows are left alone.
 function keepBelowTopBar(window) {
     if (window.deleted
         || !(window.normalWindow || window.dialog)
         || window.keepAbove
         || window.fullScreen
         || window.maximizeMode !== 0
+        || !window.moveable
         || window.move
         || window.resize
         || !window.output) {

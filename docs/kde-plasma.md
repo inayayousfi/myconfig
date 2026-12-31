@@ -82,7 +82,7 @@ The module records the panel file before the first run. Plasma keeps its panels 
 
 On a display that shows a fullscreen window or a window maximized in both directions, the top bar hides, and the window takes the whole height. Elsewhere the top bar stays visible. The dock stays hidden until the pointer reaches the bottom edge.
 
-The top bar reserves no space on the screen: windows go below it, so switching desktops never resizes them. A window that would sit under the bar moves down just below it when it opens, when it is dropped there, and when it leaves the maximized, fullscreen or Keep Above state. Windows set to Keep Above are left where they are and show over the bar, so a picture-in-picture window can sit in a top corner.
+The top bar reserves no space on the screen: windows go below it, so switching desktops never resizes them. Windows set to Keep Above show over the bar, so a picture-in-picture window can sit in a top corner.
 
 The KWin script `inayos-panels` handles this behavior. It shows a hidden bar while the pointer is at its screen edge, within two pixels, so a click in the last pixels of a fullscreen window still reaches the window, and hides it again once the pointer and the bar's menus are gone. It starts `inayos-plasma-layout.service` when displays change, and it closes Overview after a desktop switch.
 

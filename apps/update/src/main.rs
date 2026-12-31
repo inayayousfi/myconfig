@@ -2,7 +2,8 @@
 use std::process::ExitCode;
 
 use inayos_update_core::{
-    ANTIGRAVITY, BUN_PACKAGES, CHROMIUM, CLAUDE_CODE, FLATPAK, PACMAN, PI, PROTON, SIGNED_KERNEL,
+    ADWAITA_CURSOR, ANTIGRAVITY, BUN_PACKAGES, CHROMIUM, CLAUDE_CODE, FLATPAK, PACMAN, PI, PROTON,
+    SIGNED_KERNEL,
 };
 
 fn main() -> ExitCode {
@@ -16,5 +17,6 @@ fn main() -> ExitCode {
         ANTIGRAVITY,
         CHROMIUM,
         PROTON,
+        ADWAITA_CURSOR,
     ])
 }

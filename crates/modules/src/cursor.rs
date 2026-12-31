@@ -1,6 +1,9 @@
-//! The Bibata Modern Classic pointer, in Plasma and in GTK programs.
+//! The GNOME Adwaita SVG pointer, in Plasma and in GTK programs.
 use std::fs;
 
+use inayos_system::adwaita_cursor::{
+    self, SIZE, THEME, icons_link, icons_link_target, theme_directory,
+};
 use xshell::cmd;
 
 use crate::{
@@ -10,9 +13,7 @@ use crate::{
 
 pub struct Cursor;
 
-const PACKAGES: &[Package] = &[Package::BibataCursorTheme];
-const THEME: &str = "Bibata-Modern-Classic";
-const SIZE: &str = "24";
+const PACKAGES: &[Package] = &[Package::XorgXcursorgen];
 
 fn plasma_size() -> Setting {
     Setting::kde("kcminputrc", &["Mouse"], "cursorSize")
@@ -95,8 +96,22 @@ impl Module for Cursor {
         ctx.install_packages(PACKAGES)?;
         require_programs(
             ctx,
-            &["plasma-apply-cursortheme", "kwriteconfig6", "kreadconfig6"],
+            &[
+                "curl",
+                "tar",
+                "kcursorgen",
+                "xcursorgen",
+                "plasma-apply-cursortheme",
+                "kwriteconfig6",
+                "kreadconfig6",
+            ],
         )?;
+        let theme = theme_directory(ctx.home);
+        if fs::symlink_metadata(&theme).is_err() {
+            ctx.created(&theme, false)?;
+        }
+        adwaita_cursor::install_latest(ctx)?;
+        ctx.link(&icons_link(ctx.home), &icons_link_target())?;
         // Applying the theme reads the size.
         ctx.set(plasma_size(), SIZE)?;
         ctx.set(Setting::CursorTheme, THEME)?;
@@ -106,6 +121,14 @@ impl Module for Cursor {
 
     fn verify(&self, ctx: &Context) -> ModuleResult {
         verify_packages(ctx, PACKAGES)?;
+        let theme = theme_directory(ctx.home);
+        if !adwaita_cursor::is_complete(&theme) {
+            return Err(format!("{} is missing or incomplete", theme.display()).into());
+        }
+        let link = icons_link(ctx.home);
+        if fs::read_link(&link).ok().as_deref() != Some(icons_link_target().as_path()) {
+            return Err(format!("{} does not point to {}", link.display(), theme.display()).into());
+        }
         for (setting, value) in [(Setting::CursorTheme, THEME), (plasma_size(), SIZE)] {
             if setting.read(ctx)?.as_deref() != Some(value) {
                 return Err(format!("{} is not {value}", setting.describe()).into());

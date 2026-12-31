@@ -183,7 +183,7 @@ pub enum Package {
     FlatpakKcm,
     Qt6MultimediaFfmpeg,
     SmartVideoWallpaper,
-    BibataCursorTheme,
+    XorgXcursorgen,
     Cups,
     SystemConfigPrinter,
     PrintManager,
@@ -610,11 +610,7 @@ pub static ARCH: &Names = &[
         Source::Aur,
         "plasma6-wallpapers-smart-video-wallpaper-reborn",
     ),
-    (
-        Package::BibataCursorTheme,
-        Source::Aur,
-        "bibata-cursor-theme-bin",
-    ),
+    (Package::XorgXcursorgen, Source::Pacman, "xorg-xcursorgen"),
     (Package::Lyx, Source::Aur, "lyx"),
     // pandoc-bin is the release binary; Arch's pandoc-cli comes as some 190 Haskell
     // packages.

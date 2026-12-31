@@ -2,6 +2,7 @@
 //! writing the system's files, and talking to the person. Nothing here records a change;
 //! `crates/modules` does that for what `inayos-setup` installs.
 mod administrator;
+pub mod adwaita_cursor;
 pub mod claude;
 mod files;
 mod interaction;

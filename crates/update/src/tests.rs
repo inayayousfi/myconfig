@@ -25,7 +25,7 @@ impl Machine {
         let home = root.join("home");
         fs::create_dir_all(home.join(".local/bin")).unwrap();
         fs::create_dir_all(root.join("bin")).unwrap();
-        for program in ["sh", "cat", "cmp", "cp", "mv", "env", "rm"] {
+        for program in ["sh", "cat", "cmp", "cp", "mkdir", "mv", "env", "rm"] {
             let real = ["/usr/bin", "/bin"]
                 .iter()
                 .map(|folder| Path::new(folder).join(program))
@@ -248,4 +248,67 @@ esac"#,
     assert_eq!(moves(&machine), 1);
     machine.update(&[&SIGNED_KERNEL]);
     assert_eq!(moves(&machine), 1, "an unchanged loader stays");
+}
+
+#[test]
+fn adwaita_cursor_updates_only_when_a_newer_gnome_shell_release_exists() {
+    let machine = Machine::new("cursor");
+    machine.fake(
+        "curl",
+        r#"case "$*" in
+    *gitlab.gnome.org/api/v4/projects/GNOME%2Fgnome-shell/repository/tags*)
+        printf '[{"name":"51.2"},{"name":"51.rc"}]\n' ;;
+    *gitlab.gnome.org/GNOME/gnome-shell/-/archive/*)
+        while [ "$#" -gt 1 ]; do [ "$1" = -o ] && output="$2"; shift; done
+        printf 'fake-tarball' > "$output" ;;
+    *) exit 1 ;;
+esac"#,
+    );
+    machine.fake(
+        "tar",
+        r#"while [ "$#" -gt 1 ]; do [ "$1" = -C ] && dest="$2"; shift; done
+mkdir -p "$dest/gnome-shell-51.2/data/cursor-theme/icons/Adwaita/cursors_scalable/default"
+printf '<svg/>' > "$dest/gnome-shell-51.2/data/cursor-theme/icons/Adwaita/cursors_scalable/default/default.svg"
+printf '[{"filename":"default.svg","hotspot_x":8,"hotspot_y":7,"nominal_size":24}]\n' > "$dest/gnome-shell-51.2/data/cursor-theme/icons/Adwaita/cursors_scalable/default/metadata.json""#,
+    );
+    machine.fake(
+        "kcursorgen",
+        r#"while [ "$#" -gt 1 ]; do [ "$1" = --xcursor-dir ] && out="$2"; shift; done
+mkdir -p "$out"
+printf 'xcursor' > "$out/default""#,
+    );
+    machine.fake("xcursorgen", "exit 0");
+
+    // Skipped until the cursor theme exists.
+    assert_eq!(
+        machine.update(&[&ADWAITA_CURSOR]).lines,
+        ["There was nothing to update."]
+    );
+
+    let theme = machine.home.join(".local/share/icons/Adwaita-Scalable");
+    fs::create_dir_all(&theme).unwrap();
+    fs::write(theme.join("version"), "51.1\n").unwrap();
+
+    let report = machine.update(&[&ADWAITA_CURSOR]);
+    assert!(!report.failed, "{:?}", report.lines);
+    assert_eq!(
+        fs::read_to_string(theme.join("version")).unwrap().trim(),
+        "51.2"
+    );
+    assert!(theme.join("cursors_scalable/default/default.svg").is_file());
+    assert!(theme.join("cursors/default").is_file());
+
+    let kcursorgen_runs = |machine: &Machine| {
+        machine
+            .calls()
+            .iter()
+            .filter(|call| call.starts_with("kcursorgen "))
+            .count()
+    };
+    assert_eq!(kcursorgen_runs(&machine), 1);
+
+    // Already at 51.2 and complete, so a second run skips rebuilding.
+    let second = machine.update(&[&ADWAITA_CURSOR]);
+    assert!(!second.failed, "{:?}", second.lines);
+    assert_eq!(kcursorgen_runs(&machine), 1);
 }

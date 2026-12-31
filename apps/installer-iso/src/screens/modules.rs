@@ -132,8 +132,8 @@ const DESCRIPTIONS: &[Description] = &[
     describe(
         "cursor",
         Group::Tools,
-        "Bibata pointer",
-        "A black mouse pointer with rounded corners.",
+        "Adwaita pointer",
+        "GNOME's vector mouse pointer.",
     ),
     describe(
         "media",

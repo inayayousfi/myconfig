@@ -1293,6 +1293,34 @@ esac"#,
     sandbox.fake("qdbus6", "exit 1");
     // The real program would change the scale of the live displays.
     sandbox.fake("kscreen-doctor", "exit 1");
+    sandbox.fake(
+        "curl",
+        r#"printf 'curl %s\n' "$*" >> "$INAYOS_TEST_LOG"
+case "$*" in
+    *gitlab.gnome.org/api/v4/projects/GNOME%2Fgnome-shell/repository/tags*)
+        printf '[{"name":"51.2"},{"name":"51.beta"}]\n' ;;
+    *gitlab.gnome.org/GNOME/gnome-shell/-/archive/*)
+        while [ "$#" -gt 1 ]; do [ "$1" = -o ] && output="$2"; shift; done
+        printf 'fake-tarball' > "$output" ;;
+    *) exit 1 ;;
+esac"#,
+    );
+    sandbox.fake(
+        "tar",
+        r#"printf 'tar %s\n' "$*" >> "$INAYOS_TEST_LOG"
+while [ "$#" -gt 1 ]; do [ "$1" = -C ] && dest="$2"; shift; done
+mkdir -p "$dest/gnome-shell-51.2/data/cursor-theme/icons/Adwaita/cursors_scalable/default"
+printf '<svg/>' > "$dest/gnome-shell-51.2/data/cursor-theme/icons/Adwaita/cursors_scalable/default/default.svg"
+printf '[{"filename":"default.svg","hotspot_x":8,"hotspot_y":7,"nominal_size":24}]\n' > "$dest/gnome-shell-51.2/data/cursor-theme/icons/Adwaita/cursors_scalable/default/metadata.json""#,
+    );
+    sandbox.fake(
+        "kcursorgen",
+        r#"printf 'kcursorgen %s\n' "$*" >> "$INAYOS_TEST_LOG"
+while [ "$#" -gt 1 ]; do [ "$1" = --xcursor-dir ] && out="$2"; shift; done
+mkdir -p "$out"
+printf 'xcursor' > "$out/default""#,
+    );
+    sandbox.fake("xcursorgen", "exit 0");
     let runtime = sandbox.root.join("runtime");
     fs::create_dir_all(&runtime).unwrap();
     sandbox.shell.set_var("XDG_RUNTIME_DIR", runtime);
@@ -1360,7 +1388,7 @@ fn a_cursor_theme_that_plasma_keeps_only_in_its_defaults_still_verifies() {
     fs::remove_file(sandbox.root.join("kde/kcminputrc/Mouse/cursorTheme")).unwrap();
     let defaults = sandbox.root.join("kde/kdedefaults/kcminputrc/Mouse");
     fs::create_dir_all(&defaults).unwrap();
-    fs::write(defaults.join("cursorTheme"), "Bibata-Modern-Classic").unwrap();
+    fs::write(defaults.join("cursorTheme"), "Adwaita-Scalable").unwrap();
     let results = sandbox.with(&io, |ctx| runner::verify(ctx, &modules));
     for (name, result) in results {
         assert!(result.is_ok(), "{name}: {result:?}");
@@ -1368,7 +1396,7 @@ fn a_cursor_theme_that_plasma_keeps_only_in_its_defaults_still_verifies() {
 }
 
 #[test]
-fn the_cursor_is_bibata_in_plasma_and_gtk_and_remove_puts_the_earlier_one_back() {
+fn the_cursor_is_adwaita_in_plasma_and_gtk_and_remove_puts_the_earlier_one_back() {
     let sandbox = Sandbox::new("cursor");
     plasma(&sandbox);
     let mouse = sandbox.root.join("kde/kcminputrc/Mouse");
@@ -1398,8 +1426,21 @@ esac"#,
             .with(&io, |ctx| runner::install(ctx, &modules, &modules))
             .unwrap();
     }
-    assert!(sandbox.installed("bibata-cursor-theme-bin"));
-    assert!(sandbox.calls("plasma-apply-cursortheme --size 24 Bibata-Modern-Classic") > 0);
+    let theme = sandbox.home.join(".local/share/icons/Adwaita-Scalable");
+    let link = sandbox.home.join(".icons/Adwaita-Scalable");
+    assert!(sandbox.installed("xorg-xcursorgen"));
+    assert!(theme.join("cursors_scalable/default/default.svg").is_file());
+    assert_eq!(
+        fs::read_link(theme.join("cursors_scalable/left_ptr")).ok(),
+        Some(PathBuf::from("default"))
+    );
+    assert!(theme.join("cursors/default").is_file());
+    assert_eq!(
+        fs::read_link(&link).ok(),
+        Some(PathBuf::from("../.local/share/icons/Adwaita-Scalable"))
+    );
+    assert_eq!(sandbox.calls("kcursorgen "), 1);
+    assert!(sandbox.calls("plasma-apply-cursortheme --size 24 Adwaita-Scalable") > 0);
     assert_eq!(
         kde(&sandbox, "kcminputrc/Mouse/cursorSize").as_deref(),
         Some("24")
@@ -1412,7 +1453,9 @@ esac"#,
     sandbox
         .with(&io, |ctx| runner::remove(ctx, &modules, &modules, false))
         .unwrap();
-    assert!(!sandbox.installed("bibata-cursor-theme-bin"));
+    assert!(!sandbox.installed("xorg-xcursorgen"));
+    assert!(!theme.exists());
+    assert!(fs::symlink_metadata(&link).is_err());
     assert!(
         !sandbox.root.join("dconf/cursor-size").exists(),
         "remove stored the schema default instead of resetting the key"

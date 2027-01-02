@@ -75,7 +75,6 @@ vim.pack.add({
   gh("nvim-treesitter/nvim-treesitter", "main"),
   gh("stevearc/conform.nvim", "master"),
   gh("lewis6991/gitsigns.nvim", "main"),
-  gh("lewis6991/satellite.nvim", "main"),
   gh("folke/snacks.nvim", "main"),
   gh("folke/which-key.nvim", "main"),
   gh("Julian/lean.nvim", "main"),
@@ -424,8 +423,6 @@ for _, server_name in ipairs(require("mason-lspconfig").get_installed_servers())
     vim.notify(("Failed to enable LSP server %s: %s"):format(server_name, err), vim.log.levels.WARN)
   end
 end
-
-require("satellite").setup({ winblend = 0 })
 
 require("snacks").setup({
   bigfile = { enabled = true },
